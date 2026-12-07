@@ -270,7 +270,7 @@ async function showLogin(msg){
    '<div id="lerr" class="note bad" hidden></div><button class="btn primary" id="lgo" style="min-height:48px;font-size:15px">Entrar</button>'+
    '<button class="btn" id="lforgot">Esqueci minha senha</button>'+
    (bootOpen?'<button class="btn" id="lfirst">Primeiro acesso: criar o gestor</button>':'')+
-   '<p class="sub" style="margin:0;text-align:center">🔒 Cada pessoa tem o seu acesso. Depois de entrar, este aparelho fica conectado até tocar em "sair".</p><p class="sub" style="margin:0;text-align:center;font-size:11px">versão 98</p>');
+   '<p class="sub" style="margin:0;text-align:center">🔒 Cada pessoa tem o seu acesso. Depois de entrar, este aparelho fica conectado até tocar em "sair".</p><p class="sub" style="margin:0;text-align:center;font-size:11px">versão 110</p>');
   wire(async()=>{await auth.signInWithEmailAndPassword(val('le').trim(),val('lp'))});
   document.getElementById('lforgot').onclick=async()=>{const e=val('le').trim();const er=document.getElementById('lerr');
     if(!e){er.textContent='Digite seu e-mail acima e toque de novo.';er.hidden=false;return}
@@ -823,7 +823,7 @@ function subscribe(){
   subs.push(db.collection('finds').onSnapshot(q=>{S.finds=new Map(q.docs.map(d=>[d.id,d.data()]));scheduleRebuild()},err));
   subs.push(db.doc('gstat/current').onSnapshot(s=>{S.gstat=s.exists?s.data():null;scheduleRebuild()},err));
   subs.push(db.doc('third/current').onSnapshot(s=>{S.third=s.exists?s.data():null;scheduleRebuild()},err));
-  subs.push(db.collection('extras').onSnapshot(q=>{S.extras=new Map(q.docs.map(d=>[d.id,d.data()]));scheduleRebuild();try{rrNotify()}catch(e){}},err));
+  subs.push(db.collection('extras').onSnapshot(q=>{S.extras=new Map(q.docs.filter(d=>!(d.data()||{}).gone).map(d=>[d.id,d.data()]));scheduleRebuild();try{rrNotify()}catch(e){}},err));
   subs.push(db.collection('users').onSnapshot(q=>{S.users=new Map(q.docs.filter(d=>!(d.data()||{}).gone).map(d=>[d.id,d.data()]));S.ops=new Map([...S.users].filter(([,u])=>u.role==='op').map(([k,u])=>[k,{key:k,name:u.name}]));S.usersLoaded=true;validateSession();scheduleRebuild();draw()},err));
   subs.push(db.collection('addrtask').onSnapshot(q=>{S.atask=new Map(q.docs.map(d=>[d.id,d.data()]));scheduleRebuild()},err));
   subs.push(db.collection('addrnew').onSnapshot(q=>{S.anew=new Map(q.docs.map(d=>[d.id,d.data()]));if(S.canEdit)rebuildAddr();try{adListRefresh()}catch(e){}scheduleRebuild()},err));
@@ -1099,13 +1099,28 @@ function drawOpContent(){
   }
   updateOpList();
 }
+
+/* ===== coletor edita a quantidade ou exclui um item fora do ERP que ele mesmo cadastrou ===== */
+function xeItem(e){return e&&e.item?S.items.get('n:'+String(e.id).slice(S.meta.inv.length+1)):null}
+/* só enquanto ninguém mais contou: 1 contagem e é dele */
+function xeCan(e){
+  const it=xeItem(e);if(!it)return false;
+  if(it.cnt.length>1||it.state==='closed'||it.state==='rec3'||it.state==='rec4'||it.state==='sem')return false;
+  const me=myKey();return it.cnt.every(c=>(c.parts||[c]).every(p=>slug(p.op||'')===me));
+}
+function xeBtns(e){
+  if(!e.item)return'';
+  if(!xeCan(e))return' <span class="sub">· já em contagem pelo supervisor</span>';
+  if(S.xedit===e.id)return'<div class="row" style="margin-top:6px;flex-wrap:nowrap;gap:6px"><input type="text" inputmode="decimal" id="xeq" value="'+esc(fmtIn(e.qty))+'" style="width:96px;min-height:34px" aria-label="Nova quantidade"><button class="btn sm primary" data-act="xesave" data-id="'+esc(e.id)+'">Salvar</button><button class="btn sm" data-act="xeedit" data-id="">Cancelar</button></div>';
+  return' <button class="lnk" data-act="xeedit" data-id="'+esc(e.id)+'">✏️ editar quantidade</button> <button class="lnk" data-act="xedel" data-id="'+esc(e.id)+'" style="color:var(--bad,#b3261e)">🗑 excluir</button>';
+}
 function updateXList(){
   const h=$('#xlist');if(!h)return;
   const inv=S.meta&&S.meta.inv;
   const mine=S.xl.list.filter(e=>e.ok===myKey());
   h.innerHTML=mine.length?'<div class="card"><div class="hd"><h2>Meus cadastros</h2><span class="sub">'+mine.length+'</span></div><div class="bd feed">'+mine.map(e=>{
     const d=S.extras.get(e.id);const stt=d?(d.st==='resolvido'?'<span class="chip ok">✓ resolvido'+(d.note?' · '+esc(d.note):'')+'</span>':'<span class="chip">enviado</span>'):'<span class="chip warn">na fila de envio</span>';
-    return'<div class="ev"><span class="tm">'+fmtT(e.t)+'</span><div style="min-width:0"><b>'+esc(e.name)+'</b>'+(e.apd?' <span class="chip info">APD</span>':'')+'<div class="sub">'+(e.code?esc(e.code)+' · ':'')+fmtQ(e.qty)+' '+esc(e.un)+' · '+esc(e.loc||'sem local')+'</div><div style="margin-top:4px">'+stt+(!d&&e.s===0&&!e.item?' <button class="lnk" data-act="xundo" data-id="'+esc(e.id)+'">remover</button>':'')+'</div></div></div>'}).join('')+'</div></div>':'';
+    return'<div class="ev"><span class="tm">'+fmtT(e.t)+'</span><div style="min-width:0"><b>'+esc(e.name)+'</b>'+(e.apd?' <span class="chip info">APD</span>':'')+'<div class="sub">'+(e.code?esc(e.code)+' · ':'')+fmtQ(e.qty)+' '+esc(e.un)+' · '+esc(e.loc||'sem local')+'</div><div style="margin-top:4px">'+stt+(!d&&e.s===0&&!e.item?' <button class="lnk" data-act="xundo" data-id="'+esc(e.id)+'">remover</button>':'')+xeBtns(e)+'</div></div></div>'}).join('')+'</div></div>':'';
 }
 function wantedItems(){
   const v=S.opView,q=(S.q.op||'').trim().toLowerCase();
@@ -1180,7 +1195,7 @@ function paintRow(el,it){
   {const rl=(m&&m.rd)||roundLabel(it),rn=parseInt(rl,10)||1;const r=$('.rd',el);r.textContent=rn>=3?'🔁 '+rl+' (recontagem)':(rn===2?'2ª contagem':rl);r.dataset.n=rn;r.className='rd n'+Math.min(rn,4);r.hidden=rn<2;el.dataset.n=rn>=3?Math.min(rn,4):''}
   {const lf=S.fl.list.find(e=>e.id===it.id),fl=lf?lf.st==='nao':!!(it.find&&it.find.st==='nao'),has=!!(m&&(m.q!=null||m.dr!=null))||it.cnt.length>0;
    $('.nlc',el).hidden=!fl||has;$('.nlu',el).hidden=!fl||has;$('.nlb',el).hidden=fl||has}
-  {const rec=S.opView.kind==='recount',ar=$('.adrow',el);ar.style.display=rec?'':'none';{const z=$('.nlz',el);if(z)z.hidden=!(rec&&it.xo)}if(rec){const ai=$('.adr',el);if(document.activeElement!==ai)ai.value=adm[it.id]!=null?adm[it.id]:defAddr(it);{const ph=$('.adph',el);if(ph){const n=String((it.photos||[]).length);if(ph.dataset.n!==n){ph.dataset.n=n;ph.innerHTML=thumbsHtml(it.photos||[],it.id)}}}const pv=it.cnt.map((c,i)=>c.a?ordn(i+1)+': '+c.a:'').filter(Boolean);$('.adprev',el).textContent=(it.cnt.length>=2&&pv.length)?'📍 Endereço informado antes — '+pv.join(' · '):''}}
+  {const rec=S.opView.kind==='recount',ar=$('.adrow',el);ar.style.display=rec?'':'none';{const z=$('.nlz',el);if(z)z.hidden=!rec}if(rec){const ai=$('.adr',el);if(document.activeElement!==ai)ai.value=adm[it.id]!=null?adm[it.id]:defAddr(it);{const ph=$('.adph',el);if(ph){const n=String((it.photos||[]).length);if(ph.dataset.n!==n){ph.dataset.n=n;ph.innerHTML=thumbsHtml(it.photos||[],it.id)}}}const pv=it.cnt.map((c,i)=>c.a?ordn(i+1)+': '+c.a:'').filter(Boolean);$('.adprev',el).textContent=(it.cnt.length>=2&&pv.length)?'📍 Endereço informado antes — '+pv.join(' · '):''}}
   const inp=$('input',el);
   if(document.activeElement!==inp)inp.value=hasDraft?fmtIn(m.dr):(ed&&m&&m.q!=null?fmtIn(m.q):'');
   if(sent){
@@ -2266,12 +2281,24 @@ function apBody(rows){
   const q=v=>v==null?'<span class="sub">—</span>':fmtQ(v);
   return l.slice(0,300).map(r=>'<tr><td class="mono">'+esc(r.code)+'</td><td class="wc">'+esc(r.desc)+'</td><td class="sub">'+esc(r.grp)+'</td><td class="num" style="text-align:center">'+q(r.env)+'</td><td class="num" style="text-align:center">'+q(r.sis)+'</td><td class="num" style="text-align:center"><b class="'+(r.diff>0?'pos':r.diff<0?'neg':'')+'">'+(r.diff>0?'+':'')+fmtQ(r.diff)+'</b></td><td class="num" style="text-align:center">'+(r.vd==null?'<span class="sub">—</span>':'<span class="'+(r.vd>0?'pos':r.vd<0?'neg':'')+'">'+fmtR(r.vd)+'</span>')+'</td><td><span class="chip '+AP_CHIP[r.st]+'">'+AP_TXT[r.st]+'</span></td></tr>').join('')+(l.length>300?'<tr><td colspan="8" class="sub" style="text-align:center">Mostrando 300 de '+fmtN(l.length)+'. A exportação traz todos.</td></tr>':'');
 }
+function apDownload(w){
+  if(typeof XLSX==='undefined'){toast('Biblioteca de planilhas não carregou');return}
+  const B=apBase(w),m=apMeta(w);
+  if(!B.size){toast('Esta base está vazia');return}
+  const hasC=[...B.values()].some(x=>x.c!=null);
+  const rows=[...B.entries()].sort((x,y)=>String(x[0]).localeCompare(String(y[0]),'pt',{numeric:true})).map(([c,x])=>({c,d:x.d||'',q:x.q,u:x.c==null?'':x.c}));
+  const cols=[{h:'Código',k:'c',w:16},{h:'Descrição',k:'d',w:46},{h:w==='a'?'Qtd. enviada (Qtd. final)':'Qtd. no sistema',k:'q',w:22,z:'#,##0.000'}].concat(hasC?[{h:'Custo unitário',k:'u',w:16}]:[]);
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,mkSheet(rows,cols),w==='a'?'Enviado à controladoria':'Sistema após lançamento');
+  const base=String((m&&m.file)||'').replace(/\.[^.]+$/,'').replace(/[^\w\-.]+/g,'_').slice(0,60)||(w==='a'?'enviado':'sistema');
+  saveXlsx(wb,'Base_'+(w==='a'?'1_enviado':'2_sistema')+'_'+base+'.xlsx');
+}
 function apCard(w){
   const m=apMeta(w),n=AP_W[w];
   return'<div class="card"><div class="hd"><h2>'+(w==='a'?'①':'②')+' '+esc(n.t.replace(/^\dª base — /,''))+'</h2>'+(m?'<span class="chip ok">carregada</span>':'<span class="chip">pendente</span>')+'</div><div class="bd stack">'+
     '<div class="sub">'+esc(n.d)+'.</div>'+
     (m?'<div><b>'+esc(m.file)+'</b><div class="sub">'+fmtDT(m.t)+' · '+fmtN(m.count)+' códigos</div></div>':'')+
-    '<div class="row"><label class="btn'+(m?'':' primary')+'">'+(m?'Trocar arquivo':'Enviar arquivo')+'<input type="file" id="apfile-'+w+'" accept=".xlsx,.xls,.csv,.txt" data-chg="apfile" data-w="'+w+'" style="display:none"></label>'+(m?'<button class="btn danger sm" data-act="apclear" data-w="'+w+'">Apagar</button>':'')+'</div></div></div>';
+    '<div class="row"><label class="btn'+(m?'':' primary')+'">'+(m?'Trocar arquivo':'Enviar arquivo')+'<input type="file" id="apfile-'+w+'" accept=".xlsx,.xls,.csv,.txt" data-chg="apfile" data-w="'+w+'" style="display:none"></label>'+(m?'<button class="btn sm" data-act="apdl" data-w="'+w+'">⬇ Baixar base</button><button class="btn danger sm" data-act="apclear" data-w="'+w+'">Apagar</button>':'')+'</div></div></div>';
 }
 function vApur(){
   const a=S.apend;
@@ -2748,7 +2775,7 @@ function qCardGestor(){
 }
 
 /* ============ contagem às cegas por prateleira (equipe) ============ */
-const teamOf=sk=>{const a=(S.assign&&S.meta&&S.assign.inv===S.meta.inv&&S.assign.map)||{};return String(a['s:'+sk]||'').split('|').filter(Boolean)};
+const teamOf=sk=>{const a=(S.assign&&S.meta&&S.assign.inv===S.meta.inv&&S.assign.map)||{},l=String(a['s:'+sk]||'').split('|').filter(Boolean);return(S.usersLoaded&&S.users&&S.users.size)?l.filter(k=>k==='*'||S.users.has(k)):l};
 const manualShelves=()=>{const a=(S.assign&&S.meta&&S.assign.inv===S.meta.inv&&S.assign.map)||{};return Object.entries(a).filter(([k,v])=>k.startsWith('sn:')&&v).map(([k,v])=>({key:k.slice(3),name:String(v),r2:k.endsWith('@2'),items:[]})).sort((x,y)=>x.name.localeCompare(y.name,'pt',{numeric:true}))};
 const shName=s=>s.name+(s.r2?' · 2ª contagem':' · 1ª contagem');
 const manualName=k=>(manualShelves().find(s=>s.key===k)||{}).name||'';
@@ -3878,15 +3905,61 @@ function relProducts(sh){
   }
   return rows.sort((a,b)=>String(a.code).localeCompare(String(b.code),'pt',{numeric:true}));
 }
+
+/* ===== conferência do endereçamento por prateleira (só no app AW) ===== */
+const ceOn=()=>(window.FIREBASE_CONFIG||{}).projectId==='contagem-aw';
+var _ce={k:null,m:null};
+function ceIndex(){
+  if(_ce.k===S.addr&&_ce.m)return _ce.m;
+  const m=new Map();
+  for(const [code,a] of S.addr){const k=lsParse(a.shelf).key;let l=m.get(k);if(!l){l=[];m.set(k,l)}l.push([code,a])}
+  _ce.k=S.addr;_ce.m=m;return m;
+}
+/* itens do endereçamento que pertencem a esta prateleira e ainda não foram contados nela */
+function ceCalc(sh){
+  const key=lsParse(sh.name).key,rnd=sh.r2?2:1,list=ceIndex().get(key)||[];
+  const here=new Set(relProducts(sh).map(x=>zc(x.code)));
+  const byCode=new Map();for(const it of S.items.values())byCode.set(zc(it.code),it);
+  const base=stockBase(),bm=new Map(base.map(x=>[zc(x.c),x])),cp=cpIndex();
+  const rows=[];let ok=0;
+  for(const [code,a] of list){
+    const z=zc(code);if(here.has(z)){ok++;continue}
+    const b=bm.get(z),r=cp.get(z),it=byCode.get(z);
+    const outra=!!(it&&it.cnt.some(c=>c.parts&&(c.rnd===2?2:1)===rnd));
+    rows.push({c:String(code),d:(b&&b.d)||(r&&r.desc)||(it&&it.desc)||'',g:(b&&b.g)||(r&&r.grp)||(it&&it.grp)||'',q:b?b.q:(it&&it.erp!=null?it.erp:null),u:(b&&b.u)||(r&&r.un)||(it&&it.un)||'',end:addrTxt(a),outra});
+  }
+  const falta=rows.filter(x=>!x.outra),outras=rows.filter(x=>x.outra);
+  const cmp=(x,y)=>String(x.end).localeCompare(String(y.end),'pt',{numeric:true})||String(x.c).localeCompare(String(y.c),'pt',{numeric:true});
+  falta.sort(cmp);outras.sort(cmp);
+  return{key,total:list.length,ok,falta,outras};
+}
+function ceBody(sh){
+  const R=ceCalc(sh);
+  if(!R.total)return'<div class="note warn">Não há endereços da prateleira <b>'+esc(R.key)+'</b> na base de endereçamento. O nome da prateleira precisa começar com a letra e o número do endereço (ex.: P14 ou AR2). Confira o nome da prateleira ou carregue a base em Endereçamento.</div>';
+  const tb=(l,cls)=>l.length?'<div class="scroll"><table class="tbl"><thead><tr><th>Endereço</th><th>Código / Produto</th><th>Grupo</th><th class="r">Saldo ERP</th></tr></thead><tbody>'+l.map(x=>'<tr><td>'+esc(x.end)+'</td><td class="wc"><span class="mono sub">'+esc(x.c)+'</span><br>'+esc(x.d||'(sem descrição)')+'</td><td class="wc">'+esc(x.g)+'</td><td class="r num">'+(x.q==null?'–':fmtQ(x.q)+' '+esc(x.u))+'</td></tr>').join('')+'</tbody></table></div>':'';
+  return'<div class="stack" style="gap:8px"><div class="sub">Base de endereçamento da prateleira <b>'+esc(R.key)+'</b>: '+R.total+' produtos · '+R.ok+' contados · <b>'+R.falta.length+' sem contagem</b>'+(R.outras.length?' · '+R.outras.length+' contados em outra prateleira':'')+'.</div>'+
+    (R.falta.length?'<div class="note warn"><b>Faltou contar ('+R.falta.length+'):</b> peça para a equipe procurar estes produtos. Se estiverem em outro endereço, eles contam normalmente ou usam "Produto não localizado".</div>'+tb(R.falta):'<div class="note ok">✓ Todos os produtos endereçados nesta prateleira foram contados.</div>')+
+    (R.outras.length?'<div class="sub" style="margin-top:6px"><b>Contados em outra prateleira ('+R.outras.length+'):</b> o endereço da base pode estar desatualizado.</div>'+tb(R.outras):'')+'</div>';
+}
+function ceXlsx(sk){
+  const sh=manualShelves().find(s=>s.key===sk);if(!sh)return;
+  if(typeof XLSX==='undefined'){toast('Biblioteca de planilhas não carregou');return}
+  const R=ceCalc(sh),all=R.falta.map(x=>Object.assign({st:'Sem contagem'},x)).concat(R.outras.map(x=>Object.assign({st:'Contado em outra prateleira'},x)));
+  if(!all.length){toast('Nada faltando nesta prateleira');return}
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,mkSheet(all.map(x=>({s:x.st,e:x.end,c:x.c,d:x.d,g:x.g,q:x.q==null?'':x.q,u:x.u})),[{h:'Situação',k:'s',w:26},{h:'Endereço',k:'e',w:18},{h:'Código',k:'c',w:14},{h:'Descrição',k:'d',w:50},{h:'Grupo',k:'g',w:30},{h:'Saldo ERP',k:'q',w:11},{h:'Un.',k:'u',w:7}]),'Faltou contar');
+  saveXlsx(wb,'Faltou_contar_'+String(sh.name).replace(/[^A-Za-z0-9]+/g,'_')+'_'+new Date().toISOString().slice(0,10)+'.xlsx');
+}
 function relClosedBody0(){
   const G=relGroups();
   if(!G.length)return'<div class="empty">Nenhuma equipe fechou prateleira até agora.</div>';
   S.relx=S.relx||new Set();
-  return'<div class="scroll"><table class="tbl"><thead><tr><th>Prateleira</th><th>Equipe</th><th class="r">Produtos</th><th>Relatório da equipe</th></tr></thead><tbody>'+G.map(g=>{
+  return'<div class="scroll"><table class="tbl"><thead><tr><th>Prateleira</th><th>Equipe</th><th class="r">Produtos</th><th>Relatório da equipe</th>'+(ceOn()?'<th>Endereçamento</th>':'')+'</tr></thead><tbody>'+G.map(g=>{
     const P=relProducts(g.sh),open=S.relx.has(g.sh.key);
     const eq=g.mem.map(k=>'<div>'+(g.st[k]&&g.st[k].c?'✅ ':'⏳ ')+esc(nameOfKey(k))+(g.st[k]?' <span class="sub">· '+g.st[k].n+'</span>':'')+(g.st[k]&&g.st[k].c?' <button class="lnk" data-act="relreopen" data-sk="'+esc(g.sh.key)+'" data-k="'+esc(k)+'">↺ reabrir</button>'+(g.ro(k)?' <span class="sub">(pedido enviado)</span>':''):'')+'</div>').join('');
     return'<tr><td><b>'+esc(g.sh.name)+'</b>'+(g.sh.r2?' <span class="chip warn">2ª contagem</span>':' <span class="chip">1ª contagem</span>')+'<div>'+(g.done?'<span class="chip ok">equipe fechou</span>':'<span class="chip warn">'+g.closed.length+' de '+g.mem.length+' fechou</span>')+'</div></td><td class="wc">'+eq+'</td><td class="r num">'+fmtN(new Set(P.map(x=>x.code)).size)+'</td><td>'+
-      (g.done?'<button class="btn sm" data-act="relx" data-sk="'+esc(g.sh.key)+'">'+(open?'▲ Ocultar':'▼ Ver')+'</button> <button class="btn sm" data-act="relxl" data-sk="'+esc(g.sh.key)+'">⬇ XLSX</button> <button class="btn sm" data-act="relpdf" data-sk="'+esc(g.sh.key)+'">⬇ PDF</button>':'<span class="sub">Disponível quando todos fecharem (falta '+esc(g.wait.map(nameOfKey).join(', '))+')</span>')+'</td></tr>'+
+      (g.done?'<button class="btn sm" data-act="relx" data-sk="'+esc(g.sh.key)+'">'+(open?'▲ Ocultar':'▼ Ver')+'</button> <button class="btn sm" data-act="relxl" data-sk="'+esc(g.sh.key)+'">⬇ XLSX</button> <button class="btn sm" data-act="relpdf" data-sk="'+esc(g.sh.key)+'">⬇ PDF</button>':'<span class="sub">Disponível quando todos fecharem (falta '+esc(g.wait.map(nameOfKey).join(', '))+')</span>')+'</td>'+(ceOn()?'<td>'+(g.done?(()=>{const R=ceCalc(g.sh),co=S.cex&&S.cex.has(g.sh.key);return(R.total?(R.falta.length?'<span class="chip bad">⚠ '+R.falta.length+' sem contar</span>':'<span class="chip ok">✓ completa</span>'):'<span class="chip warn">sem base</span>')+'<div style="margin-top:4px"><button class="btn sm" data-act="cex" data-sk="'+esc(g.sh.key)+'">'+(co?'▲ Ocultar':'🔎 Conferir')+'</button>'+(R.falta.length||R.outras.length?' <button class="btn sm" data-act="cexl" data-sk="'+esc(g.sh.key)+'">⬇ XLSX</button>':'')+'</div>'})():'<span class="sub">Após o fechamento</span>')+'</td>':'')+'</tr>'+
+      (ceOn()&&g.done&&S.cex&&S.cex.has(g.sh.key)?'<tr><td colspan="5">'+ceBody(g.sh)+'</td></tr>':'')+
       (g.done&&open?'<tr><td colspan="4"><div class="scroll"><table class="tbl"><thead><tr><th>Código / Produto</th><th>UN</th><th class="r">Qtd</th><th>Endereço</th><th>Contado por</th></tr></thead><tbody>'+(P.length?P.map(x=>'<tr><td class="wc"><span class="mono sub">'+esc(x.code)+'</span><br>'+esc(x.desc)+'</td><td>'+esc(x.un)+'</td><td class="r num">'+fmtQ(x.q)+'</td><td>'+esc(x.a)+'</td><td>'+esc(x.op)+'</td></tr>').join(''):'<tr><td colspan="5" class="sub">Sem produtos com esta prateleira registrada (contagens feitas antes desta versão não trazem o detalhe por prateleira).</td></tr>')+'</tbody></table></div></td></tr>':'');
   }).join('')+'</tbody></table></div>';
 }
@@ -5348,6 +5421,28 @@ const ACT={
     document.getElementById('xn').focus();
     updateXList();toast(apd?'Item de aplicação direta cadastrado. Ele vai para as próximas contagens.':'Item cadastrado. Ele vai para as próximas contagens.');
   },
+  xeedit(b){S.xedit=b.dataset.id||null;updateXList();const i=document.getElementById('xeq');if(i){i.focus();i.select()}},
+  async xesave(b){
+    const id=b.dataset.id,e=S.xl.list.find(x=>x.id===id),el=document.getElementById('xeq');if(!e||!el)return;
+    const q=parseQty(el.value);if(!(q>0)){toast('Informe a quantidade encontrada');return}
+    if(!xeCan(e)){toast('Este item já está em contagem pelo supervisor; fale com ele');S.xedit=null;updateXList();return}
+    const it=xeItem(e),m=S.local.map[it.id];
+    e.qty=q;persistX();
+    if(m){m.q=normQ(q);m.t=Date.now();m.s=0;persistLocal()}
+    S.xedit=null;rebuild();flush();updateXList();
+    try{await S.db.doc('extras/'+id).update({qty:q})}catch(err){}
+    toast('Quantidade atualizada para '+fmtQ(q)+' '+(e.un||''))
+  },
+  async xedel(b){
+    const id=b.dataset.id,e=S.xl.list.find(x=>x.id===id);if(!e)return;
+    if(!confirmOnce('xedel'+id)){toast('Toque em "excluir" de novo para confirmar. Se for duplicado, some a quantidade no outro cadastro antes.',5000);return}
+    if(!xeCan(e)){toast('Este item já está em contagem pelo supervisor; fale com ele');return}
+    const it=xeItem(e);
+    try{await S.db.doc('extras/'+id).update({gone:1,goneBy:S.name,goneT:Date.now()})}catch(err){toast('Sem conexão: não foi possível excluir agora. Tente de novo.',4000);return}
+    S.xl.list=S.xl.list.filter(x=>x.id!==id);persistX();
+    if(it&&S.local.map[it.id]){delete S.local.map[it.id];persistLocal()}
+    S.extras.delete(id);rebuild();updateSync();updateXList();toast('Cadastro excluído')
+  },
   xundo(b){S.xl.list=S.xl.list.filter(e=>!(e.id===b.dataset.id&&e.s===0));persistX();updateSync();updateXList()},
   async xres(b){
     const id=b.dataset.id,res=b.dataset.v==='1',n=document.getElementById('xn-'+id);
@@ -5445,6 +5540,8 @@ const ACT={
   bladd(b){blAdd(b.dataset.mode)},
   blcancel(){const r=$('#blres');if(r)r.innerHTML='';const c=$('#blcode');if(c){c.value='';c.focus()}},
   relx(b){S.relx=S.relx||new Set();const k=b.dataset.sk;if(S.relx.has(k))S.relx.delete(k);else S.relx.add(k);const h=$('#rel-closed');if(h)h.innerHTML=relClosedBody()},
+  cex(b){S.cex=S.cex||new Set();const k=b.dataset.sk;if(S.cex.has(k))S.cex.delete(k);else S.cex.add(k);const h=$('#rel-closed');if(h)h.innerHTML=relClosedBody()},
+  cexl(b){ceXlsx(b.dataset.sk)},
   relxl(b){relReportXlsx(b.dataset.sk)},
   relrx(b){S.relrx=S.relrx||new Set();const k=b.dataset.k;if(S.relrx.has(k))S.relrx.delete(k);else S.relrx.add(k);const h=$('#rel-closed');if(h)h.innerHTML=relClosedBody()},
   relrxl(b){relRecXlsx(b.dataset.k)},
@@ -5498,6 +5595,7 @@ const ACT={
   },
   async asave(){await aSave()},adelbase(){aDelete()},
   acancel(){S.aend=null;draw(true)},
+  apdl(b){apDownload(b.dataset.w)},
   axl:exportEnd,cltog(b){const k=b.dataset.k;if(S.cl.has(k))S.cl.delete(k);else S.cl.add(k);store.set('ci:cl',JSON.stringify([...S.cl]));draw(true)},adgtog(b){const g=b.dataset.g;if(S.adgopen.has(g))S.adgopen.delete(g);else S.adgopen.add(g);const el=$('#adg-body');if(el){el.innerHTML=adGroupsBody()}},adgall2(){adGroupsFiltered().forEach(x=>S.adgopen.add(x.g));$('#adg-body').innerHTML=adGroupsBody()},adgnone(){S.adgopen.clear();$('#adg-body').innerHTML=adGroupsBody()},adsave:adSave,qrelease(){qRelease()},qoff(){qOff()},axlv:exportEndViewXlsx,apdfv:exportEndViewPdf,adlmore(){S.adlmax=(S.adlmax||100)+200;adListRefresh()},adnf:adNf,adadd:adAdd,adedit(b){adEdit(b.dataset.code)},adrelease(){adRelease()},adstop(){adStop()},adrm(b){adRm(b.dataset.id)},adxl:exportAd,apxl:exportApurXlsx,appdf:exportApurPdf,apsave(){apSave()},apcancel(){S.apend=null;draw(true)},apclear(b){apClear(b.dataset.w)},bxl:exportBusca,
   bvis(){bItems().slice(0,300).forEach(i=>S.bsel.add(i.id));draw(true)},
   bnone(){S.bsel.clear();draw(true)},
