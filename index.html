@@ -270,7 +270,7 @@ async function showLogin(msg){
    '<div id="lerr" class="note bad" hidden></div><button class="btn primary" id="lgo" style="min-height:48px;font-size:15px">Entrar</button>'+
    '<button class="btn" id="lforgot">Esqueci minha senha</button>'+
    (bootOpen?'<button class="btn" id="lfirst">Primeiro acesso: criar o gestor</button>':'')+
-   '<p class="sub" style="margin:0;text-align:center">🔒 Cada pessoa tem o seu acesso. Depois de entrar, este aparelho fica conectado até tocar em "sair".</p><p class="sub" style="margin:0;text-align:center;font-size:11px">versão 110</p>');
+   '<p class="sub" style="margin:0;text-align:center">🔒 Cada pessoa tem o seu acesso. Depois de entrar, este aparelho fica conectado até tocar em "sair".</p><p class="sub" style="margin:0;text-align:center;font-size:11px">versão 111</p>');
   wire(async()=>{await auth.signInWithEmailAndPassword(val('le').trim(),val('lp'))});
   document.getElementById('lforgot').onclick=async()=>{const e=val('le').trim();const er=document.getElementById('lerr');
     if(!e){er.textContent='Digite seu e-mail acima e toque de novo.';er.hidden=false;return}
@@ -1166,7 +1166,7 @@ function makeRow(it){
     '<div class="sent"><span class="q"></span><span class="chip warn pend"></span><button class="lnk" type="button">alterar</button></div>'+
     '<div class="nlr" style="grid-column:1/-1;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="lnk nlb" type="button">Produto não encontrado</button><span class="chip bad nlc" hidden>✗ Produto não localizado</span><button class="lnk nlu" type="button" hidden>desfazer</button></div>'+
     '<div class="adrow" style="grid-column:1/-1;display:none"><div class="adprev sub" style="margin-bottom:6px"></div><div class="field"><label>ENDEREÇO ONDE ESTÁ (CONFIRA OU CORRIJA)</label><input class="adr" type="text" autocomplete="off" placeholder="Ex.: P14-D2"></div></div>';
-  $('.c',el).textContent=it.code;$('.s',el).textContent=S.opView.kind==='recount'?it.shelf+(it.sec?' / '+it.sec:''):(it.sec||it.shelf);
+  $('.c',el).textContent=it.code+(dupWh(it)?' · '+dupWh(it):'');$('.s',el).textContent=S.opView.kind==='recount'?it.shelf+(it.sec?' / '+it.sec:''):(it.sec||it.shelf);
   if(it.moved)$('.s',el).textContent='📍 '+it.moved;
   $('.desc',el).textContent=it.desc;$('.un',el).textContent=it.un;
   {const adi=$('.adr',el);adi.addEventListener('input',()=>{adm[it.id]=adi.value.trim()});const z=document.createElement('button');z.type='button';z.className='btn sm nlz';z.hidden=true;z.style.marginTop='8px';z.textContent='Não encontrei este produto (contar 0)';z.onclick=()=>{const q=$('.qty',el);q.value='0';q._zok=true;q.dispatchEvent(new Event('input'));q._zok=false};$('.adrow',el).appendChild(z);const ph=document.createElement('div');ph.className='adph';ph.style.marginTop='8px';$('.adrow',el).appendChild(ph)}
@@ -1341,7 +1341,7 @@ function itensRows(){
   l.sort(byLoc);
   const shown=l.slice(0,250);
   if(!shown.length)return'<tr><td colspan="7" class="empty">Nenhum item encontrado.</td></tr>';
-  return shown.map(it=>{const k=statusKey(it);return'<tr><td class="mono">'+esc(it.code)+'</td><td class="wc">'+esc(it.desc)+'</td><td>'+esc(locTxt(it))+'</td><td class="r num">'+fmtQ(it.erp)+' <span class="sub">'+esc(it.un)+'</span></td><td class="num">'+(it.cnt.length?it.cnt.map((c,i)=>'<span class="sub">'+ordn(i+1)+'</span> '+fmtQ(c.q)).join(' · '):'–')+'</td><td><span class="chip '+STATE_CHIP[k]+'">'+ST_CHIP_TXT[k]+'</span><div class="sub">'+it.cnt.length+(it.cnt.length===1?' contagem':' contagens')+'</div></td><td>'+(it.state==='closed'?'<button class="btn sm" data-act="reopen" data-id="'+esc(it.id)+'" title="Descarta as contagens atuais deste item e recomeça da 1ª">Zerar e recontar</button>':'')+'</td></tr>'}).join('')+(l.length>shown.length?'<tr><td colspan="7" class="sub" style="text-align:center">Mostrando 250 de '+l.length+'. Use a busca para filtrar.</td></tr>':'');
+  return shown.map(it=>{const k=statusKey(it);return'<tr><td class="mono">'+esc(it.code)+'</td><td class="wc">'+esc(it.desc)+dupTag(it)+'</td><td>'+esc(locTxt(it))+'</td><td class="r num">'+fmtQ(it.erp)+' <span class="sub">'+esc(it.un)+'</span></td><td class="num">'+(it.cnt.length?it.cnt.map((c,i)=>'<span class="sub">'+ordn(i+1)+'</span> '+fmtQ(c.q)).join(' · '):'–')+'</td><td><span class="chip '+STATE_CHIP[k]+'">'+ST_CHIP_TXT[k]+'</span><div class="sub">'+it.cnt.length+(it.cnt.length===1?' contagem':' contagens')+'</div></td><td>'+(it.state==='closed'?'<button class="btn sm" data-act="reopen" data-id="'+esc(it.id)+'" title="Descarta as contagens atuais deste item e recomeça da 1ª">Zerar e recontar</button>':'')+'</td></tr>'}).join('')+(l.length>shown.length?'<tr><td colspan="7" class="sub" style="text-align:center">Mostrando 250 de '+l.length+'. Use a busca para filtrar.</td></tr>':'');
 }
 const depSelect=()=>'<div class="field"><label for="depsel">LOCAL</label><select id="depsel" data-chg="dep"><option value="">Todos</option>'+[...S.shelves.values()].sort((a,b)=>a.name.localeCompare(b.name,'pt',{numeric:true})).map(s=>'<option value="'+esc(s.key)+'"'+(S.dep===s.key?' selected':'')+'>'+esc(s.name)+'</option>').join('')+'</select></div>';
 function vItens(){
@@ -1400,7 +1400,7 @@ function divRows(){
   if(!list.length)return'<tr><td colspan="9" class="empty">Nenhum item nesta situação.</td></tr>';
   let _lg=null;
   return list.slice(0,300).map(it=>{const k=dvKey(it);const g=dvGrp(it);let hd='';if(g!==_lg){_lg=g;const n=list.filter(x=>dvGrp(x)===g).length;hd='<tr><td colspan="9" style="background:var(--bg2,#eef2f0);font-weight:700">'+esc(g)+' · '+n+' item(ns)</td></tr>'}
-    return hd+'<tr><td class="mono">'+esc(it.code)+'</td><td class="wc">'+esc(it.desc)+'</td><td>'+esc(locTxt(it))+'</td>'+
+    return hd+'<tr><td class="mono">'+esc(it.code)+'</td><td class="wc">'+esc(it.desc)+dupTag(it)+'</td><td>'+esc(locTxt(it))+'</td>'+
     [0,1,2,3].map(i=>'<td class="num">'+(it.cnt[i]?fmtQ(it.cnt[i].q)+'<div class="sub">'+esc(it.cnt[i].op)+(it.cnt[i].pend?' · no celular':'')+'</div>':'<span class="sub">—</span>')+'</td>').join('')+
     '<td>'+divChip(it)+(k==='rec3'||k==='rec4'||k==='f1'||k==='f2'?assignCell(it):'')+
     ((k==='sem'||k==='rec3'||k==='rec4')?'<div class="row" style="margin-top:6px;flex-wrap:nowrap;gap:6px"><input type="text" inputmode="decimal" style="width:84px;min-height:30px;padding:3px 8px" id="fin-'+esc(it.id)+'" placeholder="Qtd final" aria-label="Quantidade final de '+esc(it.code)+'"><button class="btn sm" data-act="setfinal" data-id="'+esc(it.id)+'">Definir</button></div>':'')+'</td>'+
@@ -1555,7 +1555,7 @@ function locBody(ops){
           h+='<div class="scroll"><table class="tbl"><thead><tr><th>Código</th><th>Descrição</th><th>Endereço</th><th>1ª / 2ª contagem</th><th>Situação</th></tr></thead><tbody>'+
             g.items.slice().sort(byLoc).slice(0,300).map(it=>{
               const who=assigneeOf(it),who2=assignee2(it),k=statusKey(it);
-              return'<tr><td class="mono">'+esc(it.code)+'</td><td class="wc">'+esc(it.desc)+'</td><td>'+(hasAddr(it)?esc(it.moved||locTxt(it)):'<span class="warnad">⚠ Sem endereço: cadastre este código na aba Endereçamento</span>')+'</td><td>'+(who?esc(nm(who)):'<span class="sub">—</span>')+(asg['i:'+it.id]?' <span class="chip info">produto</span>':'')+' <span class="sub">/</span> '+(who2?esc(nm(who2==='*'?'(qualquer)':who2)):'<span class="sub">—</span>')+(asg['2i:'+it.id]?' <span class="chip info">produto</span>':'')+'</td><td><span class="chip '+(STATE_CHIP[k]||'')+'">'+esc(STATE_LABEL[k]||k)+'</span></td></tr>'}).join('')+
+              return'<tr><td class="mono">'+esc(it.code)+'</td><td class="wc">'+esc(it.desc)+dupTag(it)+'</td><td>'+(hasAddr(it)?esc(it.moved||locTxt(it)):'<span class="warnad">⚠ Sem endereço: cadastre este código na aba Endereçamento</span>')+'</td><td>'+(who?esc(nm(who)):'<span class="sub">—</span>')+(asg['i:'+it.id]?' <span class="chip info">produto</span>':'')+' <span class="sub">/</span> '+(who2?esc(nm(who2==='*'?'(qualquer)':who2)):'<span class="sub">—</span>')+(asg['2i:'+it.id]?' <span class="chip info">produto</span>':'')+'</td><td><span class="chip '+(STATE_CHIP[k]||'')+'">'+esc(STATE_LABEL[k]||k)+'</span></td></tr>'}).join('')+
             '</tbody></table></div>'+(g.items.length>300?'<div class="sub">Mostrando 300 de '+g.items.length+'. </div>':'');
         }
         return h+'</div>'}).join('')+'</div>';
@@ -2134,7 +2134,7 @@ function bBody(){
   const l=bItems();
   if(!l.length)return'<tr><td colspan="8" class="empty">Nenhum item sem contagem neste filtro.</td></tr>';
   const nm=k=>k==='*'?'todos':((knownOps().find(o=>o.key===k)||{}).name||k);
-  return l.slice(0,300).map(it=>{const b=bStatus(it);return'<tr><td><input type="checkbox" data-chg="bsel" data-id="'+esc(it.id)+'"'+(S.bsel.has(it.id)?' checked':'')+' aria-label="Selecionar '+esc(it.code)+'"></td><td class="mono">'+esc(it.code)+'</td><td class="wc">'+esc(it.desc)+'</td><td class="sub">'+esc(it.grp||'')+'</td><td>'+esc(locTxt(it))+'</td><td><span class="chip '+B_CHIP[b]+'">'+B_TXT[b]+'</span>'+(b==='busca'?'<div class="sub">para '+esc(nm(it.sreq.to))+'</div>':'')+(b==='nao'&&it.find?'<div class="sub">'+esc(it.find.op)+' · '+fmtDT(it.find.t)+'</div>':'')+'</td><td>'+(b==='nao'?'<button class="btn sm" data-act="bzero" data-id="'+esc(it.id)+'">Fechar como 0</button>':'')+'</td></tr>'}).join('')+(l.length>300?'<tr><td colspan="8" class="sub" style="text-align:center">Mostrando 300 de '+fmtN(l.length)+'.</td></tr>':'');
+  return l.slice(0,300).map(it=>{const b=bStatus(it);return'<tr><td><input type="checkbox" data-chg="bsel" data-id="'+esc(it.id)+'"'+(S.bsel.has(it.id)?' checked':'')+' aria-label="Selecionar '+esc(it.code)+'"></td><td class="mono">'+esc(it.code)+'</td><td class="wc">'+esc(it.desc)+dupTag(it)+'</td><td class="sub">'+esc(it.grp||'')+'</td><td>'+esc(locTxt(it))+'</td><td><span class="chip '+B_CHIP[b]+'">'+B_TXT[b]+'</span>'+(b==='busca'?'<div class="sub">para '+esc(nm(it.sreq.to))+'</div>':'')+(b==='nao'&&it.find?'<div class="sub">'+esc(it.find.op)+' · '+fmtDT(it.find.t)+'</div>':'')+'</td><td>'+(b==='nao'?'<button class="btn sm" data-act="bzero" data-id="'+esc(it.id)+'">Fechar como 0</button>':'')+'</td></tr>'}).join('')+(l.length>300?'<tr><td colspan="8" class="sub" style="text-align:center">Mostrando 300 de '+fmtN(l.length)+'.</td></tr>':'');
 }
 function vBusca(){
   if(!S.meta)return noInv();
@@ -2154,7 +2154,7 @@ function vBusca(){
     '<div class="scroll"><table class="tbl"><thead><tr><th></th><th>Código</th><th>Descrição</th><th>Grupo</th><th>Endereço no inventário</th><th>Situação</th><th></th></tr></thead><tbody id="busca-body">'+bBody()+'</tbody></table></div></div></div>';
   h+='<div class="card"><div class="hd"><h2>📍 Achados em outro endereço</h2><button class="btn sm" data-act="bxl">⬇ Exportar sem contagem (.xlsx)</button></div><div class="bd scroll">'+
     (ach.length?'<table class="tbl"><thead><tr><th>Código</th><th>Descrição</th><th>Endereço no inventário</th><th>Endereço achado</th><th class="r">Qtd.</th><th>Quem</th><th>Situação</th><th></th></tr></thead><tbody>'+
-    ach.sort(byLoc).map(it=>{const ca=addrTxt(S.addr.get(it.code)),k=statusKey(it);return'<tr><td class="mono">'+esc(it.code)+'</td><td class="wc">'+esc(it.desc)+'</td><td>'+esc(locTxt(it))+'</td><td><b>'+esc(it.moved)+'</b></td><td class="r num">'+fmtQ(it.find.q)+'</td><td>'+esc(it.find.op)+'</td><td><span class="chip '+STATE_CHIP[k]+'">'+ST_CHIP_TXT[k]+'</span></td><td>'+(ca===it.moved?'<span class="chip ok">✓ no cadastro de endereços</span>':'<button class="btn sm" data-act="addrapply" data-id="'+esc(it.id)+'">Aplicar ao endereçamento</button>')+'</td></tr>'}).join('')+'</tbody></table>':'<div class="empty">Nenhum item foi achado em outro endereço ainda.</div>')+'</div></div>';
+    ach.sort(byLoc).map(it=>{const ca=addrTxt(S.addr.get(it.code)),k=statusKey(it);return'<tr><td class="mono">'+esc(it.code)+'</td><td class="wc">'+esc(it.desc)+dupTag(it)+'</td><td>'+esc(locTxt(it))+'</td><td><b>'+esc(it.moved)+'</b></td><td class="r num">'+fmtQ(it.find.q)+'</td><td>'+esc(it.find.op)+'</td><td><span class="chip '+STATE_CHIP[k]+'">'+ST_CHIP_TXT[k]+'</span></td><td>'+(ca===it.moved?'<span class="chip ok">✓ no cadastro de endereços</span>':'<button class="btn sm" data-act="addrapply" data-id="'+esc(it.id)+'">Aplicar ao endereçamento</button>')+'</td></tr>'}).join('')+'</tbody></table>':'<div class="empty">Nenhum item foi achado em outro endereço ainda.</div>')+'</div></div>';
   return h;
 }
 function exportBusca(){
@@ -2790,6 +2790,12 @@ function blList(sk){const b=blAll();return b[sk]||(b[sk]=[])}
 function blCount(){return 0}
 const nameOfKey=k=>k==='*'?'qualquer operador':((S.users.get(k)||{}).name||(knownOpsSafe().find(o=>o.key===k)||{}).name||k);
 function knownOpsSafe(){try{return knownOps()}catch(e){return[]}}
+/* mesmo código em mais de um armazém (empresas diferentes no mesmo barracão): contar separado por armazém */
+let _dwS=null,_dwM=null;
+function dupMap(){if(_dwS!==S.items){_dwS=S.items;_dwM=new Map();for(const x of S.items.values()){if(x.xo)continue;const k=zc(x.code);_dwM.set(k,(_dwM.get(k)||0)+1)}}return _dwM}
+const dupWh=it=>(!it.xo&&(dupMap().get(zc(it.code))||0)>1)?whOf(it):'';
+const dupTag=it=>dupWh(it)?' <span class="tag s">🏭 '+esc(dupWh(it))+'</span>':'';
+const blSibs=it=>it.xo?[it]:[...S.items.values()].filter(x=>!x.xo&&zc(x.code)===zc(it.code)).sort((a,b)=>String(whOf(a)).localeCompare(String(whOf(b)),'pt',{numeric:true}));
 function blFindCode(code){
   const s=String(code).trim().toLowerCase();if(!s)return null;
   const r0=blFindStock(code);if(r0)return r0;
@@ -2877,11 +2883,11 @@ function paintBlind(){
   const pendQ=l.filter(e=>blStat(e)===0).length;
   host.innerHTML=cl?'<div class="card"><div class="bd stack"><div class="note info"><b>Prateleira fechada.</b> '+l.length+' '+(l.length===1?'produto contado':'produtos contados')+' e enviados ao gestor.</div>'+
       rrCollectorBox(sk)+'</div></div>'+
-      (l.length?'<div class="card"><div class="bd feed">'+l.map(e=>{const it=blItem(e.id);return it?'<div class="ev"><div style="min-width:0"><b class="mono">'+esc(it.code)+'</b> '+esc(it.desc)+'<div class="sub">'+fmtQ(e.q)+' '+esc(it.un)+' · '+esc(e.ad||'')+'</div></div></div>':''}).join('')+'</div></div>':''):
+      (l.length?'<div class="card"><div class="bd feed">'+l.map(e=>{const it=blItem(e.id);return it?'<div class="ev"><div style="min-width:0"><b class="mono">'+esc(it.code)+'</b> '+esc(it.desc)+dupTag(it)+'<div class="sub">'+fmtQ(e.q)+' '+esc(it.un)+' · '+esc(e.ad||'')+'</div></div></div>':''}).join('')+'</div></div>':''):
     (l.length?'<div class="card"><div class="hd"><h2>Contagem desta prateleira</h2><span class="sub">'+l.length+' '+(l.length===1?'produto':'produtos')+' · '+(pendQ?'enviando…':'tudo enviado ao gestor')+'</span></div><div class="bd stack">'+
       '<div class="sub">Cada produto já vai para o gestor assim que você adiciona. Você ainda pode corrigir as quantidades até fechar a prateleira.</div>'+
       l.map(e=>{const it=blItem(e.id);if(!it)return'';const m={s:blStat(e)},lock=blLocked(it);
-        return'<div class="it'+(e.mv?' has':'')+'" data-bid="'+esc(e.id)+'"><div style="min-width:0"><div class="tags"><span class="tag c">'+esc(it.code)+'</span>'+(e.mv?'<span class="tag s">⚠ informado: '+esc(e.ad||'—')+'</span>':'<span class="tag s">✓ '+esc(e.ad)+'</span>')+'</div><div class="desc">'+esc(it.desc)+'</div><div class="sub">'+(m&&m.s===1?'✓ enviado':'⏳ na fila de envio')+(lock?' · item concluído pela apuração (fale com o gestor para alterar)':'')+'</div>'+(lock?'':'<button class="lnk" type="button" data-act="bldel" data-id="'+esc(e.id)+'" style="color:#b3261e">🗑 remover da contagem</button>')+'</div>'+
+        return'<div class="it'+(e.mv?' has':'')+'" data-bid="'+esc(e.id)+'"><div style="min-width:0"><div class="tags"><span class="tag c">'+esc(it.code)+'</span>'+dupTag(it)+(e.mv?'<span class="tag s">⚠ informado: '+esc(e.ad||'—')+'</span>':'<span class="tag s">✓ '+esc(e.ad)+'</span>')+'</div><div class="desc">'+esc(it.desc)+'</div><div class="sub">'+(m&&m.s===1?'✓ enviado':'⏳ na fila de envio')+(lock?' · item concluído pela apuração (fale com o gestor para alterar)':'')+'</div>'+(lock?'':'<button class="lnk" type="button" data-act="bldel" data-id="'+esc(e.id)+'" style="color:#b3261e">🗑 remover da contagem</button>')+'</div>'+
         '<div class="in"><input class="qty" type="text" inputmode="decimal" autocomplete="off" data-chg="blq" data-id="'+esc(e.id)+'" value="'+esc(fmtIn(e.q))+'"'+(lock?' disabled':'')+' aria-label="Quantidade de '+esc(it.code)+'"><span class="un">'+esc(it.un)+'</span></div></div>'}).join('')+
       '<button class="btn primary" data-act="blclose" style="min-height:48px;font-size:15px">✅ Fechar prateleira ('+l.length+' '+(l.length===1?'produto':'produtos')+')</button><div class="sub">Feche só quando não houver mais nada para alterar.</div></div></div>':'');
 }
@@ -2933,11 +2939,13 @@ function blGroupLock(it){
   if(!keys.size||keys.has(exKey(it.grp)))return null;
   return{grp:grpCanon(it.grp),list:[...names.values()].sort((a,b)=>a.localeCompare(b,'pt',{numeric:true}))};
 }
-function blSearch(){
+function blSearch(pick){
   const sk=S.opView.shelf,inp=$('#blcode'),res=$('#blres');if(!inp||!res)return;
   const code=inp.value.trim();if(!code)return;
-  const it=blFindCode(code);
+  let it=blFindCode(code);
   if(!it){res.innerHTML='<div class="note bad"><b>Código "'+esc(code)+'" não encontrado.</b> Confira o código. Se o material não está no ERP, use <button class="lnk" data-act="opage" data-v="novo">Item fora do ERP</button>.</div>';return}
+  {const sib=blSibs(it);if(sib.length>1){const p=pick&&sib.find(x=>x.id===pick);if(p)it=p;else{
+    res.innerHTML='<div class="note warn"><b>🏭 O código '+esc(it.code)+' existe em '+sib.length+' armazéns diferentes.</b><br>'+esc(it.desc)+'<br>Escolha o armazém do produto que você está contando. Cada armazém é contado separado.</div><div class="stack" style="gap:8px;margin-top:8px">'+sib.map(x=>'<button class="btn primary" data-act="blwh" data-id="'+esc(x.id)+'" style="min-height:48px;text-align:left">🏭 '+esc(whOf(x))+'</button>').join('')+'<button class="btn" data-act="blcancel">Cancelar</button></div>';return}}}
   {const lk=blGroupLock(it);if(lk){res.innerHTML='<div class="note bad"><b>🚫 Este grupo não faz parte do inventário - não conte.</b><br><span class="mono">'+esc(it.code)+'</span> '+esc(it.desc)+'<br>Ele é do grupo <b>'+esc(lk.grp)+'</b>, que não faz parte deste inventário.<br><span class="sub">Grupos deste inventário: '+lk.list.map(esc).join(' · ')+'</span><br>Se acha que isso é engano, avise o gestor.</div>';inp.value='';try{if(navigator.vibrate)navigator.vibrate([200,80,200])}catch(e){}return}}
   {const gl=blShelfGrpLock(it);if(gl){res.innerHTML='<div class="note bad"><b>🚫 Este produto não é deste grupo - não conte aqui.</b><br><span class="mono">'+esc(it.code)+'</span> '+esc(it.desc)+'<br>Ele é do grupo <b>'+esc(gl.grp)+'</b>, e você está contando o grupo <b>'+esc(gl.shelf)+'</b>.<br>Conte só os produtos do grupo desta prateleira.</div>';inp.value='';try{if(navigator.vibrate)navigator.vibrate([200,80,200])}catch(e){}return}}
   {const lk=blAsgLock(it);if(lk){res.innerHTML='<div class="note bad"><b>🚫 Este grupo é de '+lk.names.map(esc).join(' / ')+' - não conte.</b><br><span class="mono">'+esc(it.code)+'</span> '+esc(it.desc)+'<br>Grupo <b>'+esc(lk.grp)+'</b>: você só pode contar os produtos dos grupos designados a você.<br>Se acha que isso é engano, avise o gestor.</div>';inp.value='';try{if(navigator.vibrate)navigator.vibrate([200,80,200])}catch(e){}return}}
@@ -2957,7 +2965,7 @@ function blSearch(){
   else if(rnd===1&&bl.r1n){extra='<div class="note warn">➕ <b>Outra pessoa já contou este produto</b> (em outro local ou nesta prateleira). Se há mais unidades aqui, conte <b>só as que você está vendo</b>: elas serão somadas.</div>';need=true}
   else if(rnd===2&&bl.r2n){extra='<div class="note warn">➕ <b>Outra pessoa já contou este produto na 2ª contagem.</b> Se há mais unidades aqui, conte <b>só as que você está vendo</b>: elas serão somadas.</div>';need=true}
   const sh=blShelf(),ads=addrsFor(it),match=ads.some(a=>addrOnShelf(a,sh?sh.name:''));
-  res.innerHTML='<div class="stack" style="gap:10px" data-bres="'+esc(it.id)+'" data-need="'+(need?1:0)+'" data-ads="'+esc(ads.join(' | '))+'">'+pre+extra+(need?'<label style="display:flex;gap:8px;align-items:flex-start;min-height:44px"><input type="checkbox" id="blextra" style="margin-top:4px"> <span>Confirmo: são <b>unidades diferentes</b> das já contadas (outro local).</span></label>':'')+'<div class="desc"><span class="tag c">'+esc(it.code)+'</span> <b>'+esc(it.desc)+'</b></div>'+
+  res.innerHTML='<div class="stack" style="gap:10px" data-bres="'+esc(it.id)+'" data-need="'+(need?1:0)+'" data-ads="'+esc(ads.join(' | '))+'">'+pre+extra+(need?'<label style="display:flex;gap:8px;align-items:flex-start;min-height:44px"><input type="checkbox" id="blextra" style="margin-top:4px"> <span>Confirmo: são <b>unidades diferentes</b> das já contadas (outro local).</span></label>':'')+'<div class="desc"><span class="tag c">'+esc(it.code)+'</span>'+dupTag(it)+' <b>'+esc(it.desc)+'</b></div>'+
     '<div class="sub">Unidade de medida: <b>'+esc(it.un||'—')+'</b></div>'+
     (ads.length?'<div class="note info">📍 Endereço cadastrado: <b style="font-size:17px">'+ads.map(esc).join(' | ')+'</b><br>Este produto está mesmo nesse endereço?'+'</div>':
       '<div class="note warn">📍 <b>Sem endereço cadastrado</b> para este produto. '+(S.canEdit||abHas()?'':'(A base de endereços ainda não chegou ao seu aparelho; avise o gestor.) ')+'Digite o endereço completo onde ele está (ex.: P6-A-B1).</div>')+
@@ -5499,6 +5507,7 @@ const ACT={
   nfreqall(){nfReqAll()},
   indxl(){indExport()},
   blfind(){blSearch()},
+  blwh(b){blSearch(b.dataset.id)},
   blclose(){blClose()},
   blreopen(){blReopen()},
   blother(){blOther()},
