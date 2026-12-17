@@ -270,7 +270,7 @@ async function showLogin(msg){
    '<div id="lerr" class="note bad" hidden></div><button class="btn primary" id="lgo" style="min-height:48px;font-size:15px">Entrar</button>'+
    '<button class="btn" id="lforgot">Esqueci minha senha</button>'+
    (bootOpen?'<button class="btn" id="lfirst">Primeiro acesso: criar o gestor</button>':'')+
-   '<p class="sub" style="margin:0;text-align:center">🔒 Cada pessoa tem o seu acesso. Depois de entrar, este aparelho fica conectado até tocar em "sair".</p><p class="sub" style="margin:0;text-align:center;font-size:11px">versão 111</p>');
+   '<p class="sub" style="margin:0;text-align:center">🔒 Cada pessoa tem o seu acesso. Depois de entrar, este aparelho fica conectado até tocar em "sair".</p><p class="sub" style="margin:0;text-align:center;font-size:11px">versão 112</p>');
   wire(async()=>{await auth.signInWithEmailAndPassword(val('le').trim(),val('lp'))});
   document.getElementById('lforgot').onclick=async()=>{const e=val('le').trim();const er=document.getElementById('lerr');
     if(!e){er.textContent='Digite seu e-mail acima e toque de novo.';er.hidden=false;return}
@@ -1341,7 +1341,7 @@ function itensRows(){
   l.sort(byLoc);
   const shown=l.slice(0,250);
   if(!shown.length)return'<tr><td colspan="7" class="empty">Nenhum item encontrado.</td></tr>';
-  return shown.map(it=>{const k=statusKey(it);return'<tr><td class="mono">'+esc(it.code)+'</td><td class="wc">'+esc(it.desc)+dupTag(it)+'</td><td>'+esc(locTxt(it))+'</td><td class="r num">'+fmtQ(it.erp)+' <span class="sub">'+esc(it.un)+'</span></td><td class="num">'+(it.cnt.length?it.cnt.map((c,i)=>'<span class="sub">'+ordn(i+1)+'</span> '+fmtQ(c.q)).join(' · '):'–')+'</td><td><span class="chip '+STATE_CHIP[k]+'">'+ST_CHIP_TXT[k]+'</span><div class="sub">'+it.cnt.length+(it.cnt.length===1?' contagem':' contagens')+'</div></td><td>'+(it.state==='closed'?'<button class="btn sm" data-act="reopen" data-id="'+esc(it.id)+'" title="Descarta as contagens atuais deste item e recomeça da 1ª">Zerar e recontar</button>':'')+'</td></tr>'}).join('')+(l.length>shown.length?'<tr><td colspan="7" class="sub" style="text-align:center">Mostrando 250 de '+l.length+'. Use a busca para filtrar.</td></tr>':'');
+  return shown.map(it=>{const k=statusKey(it);return'<tr><td class="mono">'+esc(it.code)+'</td><td class="wc">'+esc(it.desc)+dupTag(it)+'</td><td>'+esc(locTxt(it))+'</td><td class="r num">'+fmtQ(it.erp)+' <span class="sub">'+esc(it.un)+'</span></td><td class="num">'+(it.cnt.length?it.cnt.map((c,i)=>'<span class="sub">'+ordn(i+1)+'</span> '+fmtQ(c.q)).join(' · '):'–')+'</td><td><span class="chip '+STATE_CHIP[k]+'">'+ST_CHIP_TXT[k]+'</span><div class="sub">'+it.cnt.length+(it.cnt.length===1?' contagem':' contagens')+'</div></td><td>'+(it.cnt.length?'<button class="btn sm" data-act="reopen" data-id="'+esc(it.id)+'" title="Descarta as contagens atuais deste item e recomeça da 1ª">Zerar e recontar</button>':'')+'</td></tr>'}).join('')+(l.length>shown.length?'<tr><td colspan="7" class="sub" style="text-align:center">Mostrando 250 de '+l.length+'. Use a busca para filtrar.</td></tr>':'');
 }
 const depSelect=()=>'<div class="field"><label for="depsel">LOCAL</label><select id="depsel" data-chg="dep"><option value="">Todos</option>'+[...S.shelves.values()].sort((a,b)=>a.name.localeCompare(b.name,'pt',{numeric:true})).map(s=>'<option value="'+esc(s.key)+'"'+(S.dep===s.key?' selected':'')+'>'+esc(s.name)+'</option>').join('')+'</select></div>';
 function vItens(){
