@@ -270,7 +270,7 @@ async function showLogin(msg){
    '<div id="lerr" class="note bad" hidden></div><button class="btn primary" id="lgo" style="min-height:48px;font-size:15px">Entrar</button>'+
    '<button class="btn" id="lforgot">Esqueci minha senha</button>'+
    (bootOpen?'<button class="btn" id="lfirst">Primeiro acesso: criar o gestor</button>':'')+
-   '<p class="sub" style="margin:0;text-align:center">🔒 Cada pessoa tem o seu acesso. Depois de entrar, este aparelho fica conectado até tocar em "sair".</p><p class="sub" style="margin:0;text-align:center;font-size:11px">versão 112</p>');
+   '<p class="sub" style="margin:0;text-align:center">🔒 Cada pessoa tem o seu acesso. Depois de entrar, este aparelho fica conectado até tocar em "sair".</p><p class="sub" style="margin:0;text-align:center;font-size:11px">versão 113</p>');
   wire(async()=>{await auth.signInWithEmailAndPassword(val('le').trim(),val('lp'))});
   document.getElementById('lforgot').onclick=async()=>{const e=val('le').trim();const er=document.getElementById('lerr');
     if(!e){er.textContent='Digite seu e-mail acima e toque de novo.';er.hidden=false;return}
@@ -1625,11 +1625,75 @@ const IP_TXT='Propriedade intelectual: Italo Santos';
 function stampXlsx(wb){
   wb.Props=Object.assign({},wb.Props,{Author:'Italo Santos',Creator:'Italo Santos'});
 }
-function saveXlsx(wb,filename){
+const XLSX_MIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+/* formatação padrão das planilhas: cabeçalho verde, linhas alternadas, painéis congelados, filtro e impressão em paisagem */
+async function xlsxStyled(wb){
+  const E=new ExcelJS.Workbook();E.creator='Italo Santos';E.created=new Date();
+  const GREEN='FF1C5A0D',SOFT='FFF2F8EF',LINE='FFD9E7D3',INK='FF17321C',MUTED='FF5C7262',RED='FFC0352B',REDS='FFFBE1DD',AMB='FFB3741B',AMBS='FFFBEFD2',OK='FF1E7A12',OKS='FFE0F4D9';
+  const thin={style:'thin',color:{argb:LINE}},fill=c=>({type:'pattern',pattern:'solid',fgColor:{argb:c}});
+  for(const name of wb.SheetNames){
+    const ws=wb.Sheets[name],ref=ws['!ref'];
+    const sh=E.addWorksheet(String(name).slice(0,31),{views:[{showGridLines:false}]});
+    if(!ref)continue;
+    const r=XLSX.utils.decode_range(ref),cols=ws['!cols']||[],table=!!ws['!autofilter'],nC=r.e.c+1;
+    for(let i=0;i<nC;i++)sh.getColumn(i+1).width=(cols[i]&&cols[i].wch)||14;
+    const hd=[];
+    for(let C=r.s.c;C<=r.e.c;C++){const h=ws[XLSX.utils.encode_cell({r:r.s.r,c:C})];hd.push(h&&h.v!=null?String(h.v):'')}
+    let hdrRow=table?0:-1,band=0;
+    for(let R=r.s.r;R<=r.e.r;R++){
+      const row=sh.getRow(R+1);
+      const first=ws[XLSX.utils.encode_cell({r:R,c:0})],second=ws[XLSX.utils.encode_cell({r:R,c:1})];
+      if(!table&&R===0&&first&&!second){
+        row.getCell(1).value=first.v;row.getCell(1).font={name:'Calibri',bold:true,size:16,color:{argb:GREEN}};row.height=28;continue;
+      }
+      if(!table&&first&&first.v==='Indicador'){hdrRow=R}
+      const isHdr=R===hdrRow;
+      if(!isHdr&&!table&&R>hdrRow&&hdrRow>=0)band++;
+      for(let C=r.s.c;C<=r.e.c;C++){
+        const c=ws[XLSX.utils.encode_cell({r:R,c:C})],cell=row.getCell(C+1);
+        const has=c&&c.v!==''&&c.v!=null,num=has&&typeof c.v==='number';
+        if(has)cell.value=c.v;
+        if(num)cell.numFmt=c.z||(Number.isInteger(c.v)?'#,##0':'#,##0.00');
+        if(isHdr){
+          cell.fill=fill(GREEN);cell.font={name:'Calibri',bold:true,size:10.5,color:{argb:'FFFFFFFF'}};
+          cell.alignment={vertical:'middle',horizontal:(!table&&C>=1)?'right':C>=1&&table&&num===false&&/^(saldo|contagem|diferen|custo|valor|qtd|\dª|n[ºo])/i.test(hd[C])?'center':'left',wrapText:true};
+          cell.border={bottom:{style:'medium',color:{argb:GREEN}}};
+        }else{
+          const zebra=table?(R%2===0):(band%2===0);
+          cell.font={name:'Calibri',size:10,color:{argb:INK},bold:!table&&C===0&&hdrRow<0?false:(!table&&C===0)};
+          if(zebra&&(table||R>hdrRow))cell.fill=fill(SOFT);
+          cell.border={bottom:thin};
+          cell.alignment={vertical:'middle',horizontal:num?'right':'left',wrapText:false};
+          if(num&&/diferen/i.test(hd[C])){cell.font={name:'Calibri',size:10,bold:true,color:{argb:c.v<0?RED:c.v>0?AMB:INK}}}
+          if(has&&/^(tipo)$/i.test(hd[C])){
+            const t=String(c.v);
+            if(/^falta/i.test(t)){cell.font={name:'Calibri',size:10,bold:true,color:{argb:RED}};cell.fill=fill(REDS);cell.alignment={vertical:'middle',horizontal:'center'}}
+            else if(/^sobra/i.test(t)){cell.font={name:'Calibri',size:10,bold:true,color:{argb:AMB}};cell.fill=fill(AMBS);cell.alignment={vertical:'middle',horizontal:'center'}}
+            else if(/^ok|conforme/i.test(t)){cell.font={name:'Calibri',size:10,bold:true,color:{argb:OK}};cell.fill=fill(OKS);cell.alignment={vertical:'middle',horizontal:'center'}}
+          }
+        }
+      }
+      row.height=isHdr?32:(table?20:20);
+    }
+    if(table){
+      const xs=nC>6?2:0;
+      sh.views=[{state:'frozen',xSplit:xs,ySplit:1,showGridLines:false}];
+      sh.autoFilter={from:{row:1,column:1},to:{row:r.e.r+1,column:nC}};
+    }
+    sh.pageSetup={orientation:'landscape',paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0,margins:{left:.4,right:.4,top:.5,bottom:.6,header:.3,footer:.3}};
+    if(table)sh.pageSetup.printTitlesRow='1:1';
+    sh.headerFooter={oddFooter:'&L&8'+IP_TXT+'&R&8Página &P de &N'};
+  }
+  const buf=await E.xlsx.writeBuffer();
+  return new Blob([buf],{type:XLSX_MIME});
+}
+async function saveXlsx(wb,filename){
   if(!S.dl){toast('Download indisponível nesta visualização');return}
   stampXlsx(wb);
-  const out=XLSX.write(wb,{type:'array',bookType:'xlsx'});
-  S.dl.save({filename,data:new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})}).then(()=>toast('Arquivo salvo')).catch(e=>{if(!e||e.code!=='declined')toast('Não foi possível salvar o arquivo')});
+  let blob=null;
+  try{if(typeof ExcelJS!=='undefined')blob=await xlsxStyled(wb)}catch(e){console.error(e);blob=null}
+  if(!blob){const out=XLSX.write(wb,{type:'array',bookType:'xlsx'});blob=new Blob([out],{type:XLSX_MIME})}
+  S.dl.save({filename,data:blob}).then(()=>toast('Arquivo salvo')).catch(e=>{if(!e||e.code!=='declined')toast('Não foi possível salvar o arquivo')});
 }
 function divSheets(){
   const all=[...S.items.values()].filter(i=>i.state!=='pend').map(itemRow);
