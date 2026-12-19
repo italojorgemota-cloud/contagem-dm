@@ -270,7 +270,7 @@ async function showLogin(msg){
    '<div id="lerr" class="note bad" hidden></div><button class="btn primary" id="lgo" style="min-height:48px;font-size:15px">Entrar</button>'+
    '<button class="btn" id="lforgot">Esqueci minha senha</button>'+
    (bootOpen?'<button class="btn" id="lfirst">Primeiro acesso: criar o gestor</button>':'')+
-   '<p class="sub" style="margin:0;text-align:center">🔒 Cada pessoa tem o seu acesso. Depois de entrar, este aparelho fica conectado até tocar em "sair".</p><p class="sub" style="margin:0;text-align:center;font-size:11px">versão 113</p>');
+   '<p class="sub" style="margin:0;text-align:center">🔒 Cada pessoa tem o seu acesso. Depois de entrar, este aparelho fica conectado até tocar em "sair".</p><p class="sub" style="margin:0;text-align:center;font-size:11px">versão 114</p>');
   wire(async()=>{await auth.signInWithEmailAndPassword(val('le').trim(),val('lp'))});
   document.getElementById('lforgot').onclick=async()=>{const e=val('le').trim();const er=document.getElementById('lerr');
     if(!e){er.textContent='Digite seu e-mail acima e toque de novo.';er.hidden=false;return}
@@ -1075,10 +1075,14 @@ function drawOpContent(){
     drawPh();updateXList();return;
   }
   if(v.page==='hist'){
-    opMode='hist';lastListKey='';
-    const mine=S.log.filter(e=>e.kind==='count'&&e.ok===myKey()).slice(0,100);
-    const fsh=S.isAdmin?[]:myShelves().filter(x=>blClosed(x.key)).sort((a,b)=>a.name.localeCompare(b.name,'pt',{numeric:true}));
-    host.innerHTML=opNav('hist')+'<h1 class="hero">Meu histórico</h1>'+(fsh.length?'<h2 style="margin:4px 0 0;font-size:15px">🔒 Prateleiras fechadas</h2>'+fsh.map(s=>'<button class="shelf" data-act="openshelf" data-sk="'+esc(s.key)+'"><div><div class="t">📍 '+esc(shName(s))+'</div><div class="sub">toque para ver os itens contados'+(rrMine(s.key)?' · pedido de reabertura enviado':'')+'</div></div><div class="c">'+blChip(s.key)+'</div></button>').join('')+'<h2 style="margin:10px 0 0;font-size:15px">Contagens enviadas</h2>':'')+(mine.length?'<div class="card"><div class="bd feed">'+mine.map(e=>'<div class="ev"><span class="tm">'+fmtT(e.t)+'</span><div style="min-width:0"><b>'+esc(e.label)+'</b> · <span class="mono">'+esc(e.it.code)+'</span> '+esc(e.it.desc)+'<div class="sub">'+esc(e.it.shelf)+(e.it.sec?' / '+esc(e.it.sec):'')+' · '+fmtQ(e.q)+' '+esc(e.it.un)+(e.pend?' · <b>na fila de envio</b>':'')+'</div></div></div>').join('')+'</div></div>':'<div class="card"><div class="empty">Você ainda não enviou contagens.</div></div>');
+    if(opMode!=='hist'||!$('#hlist')){
+      opMode='hist';lastListKey='';S.q.hist='';
+      host.innerHTML=opNav('hist')+'<h1 class="hero">Meu histórico</h1><div id="hsh"></div>'+
+        '<input type="search" class="search" id="hq" style="margin:10px 0" placeholder="Pesquisar nas minhas contagens por código ou descrição" autocomplete="off" inputmode="search">'+
+        '<div id="hlist"></div>';
+      $('#hq').addEventListener('input',e=>{S.q.hist=e.target.value;updateHist()});
+    }
+    updateHist();
     return;
   }
   if(v.kind==='shelf')return drawBlind(host,ro);
@@ -1132,6 +1136,16 @@ function wantedItems(){
   }
   if(q)list=list.filter(it=>(String(it.code)+' '+it.desc).toLowerCase().includes(q));
   return list;
+}
+function updateHist(){
+  const hsh=$('#hsh'),hl=$('#hlist');if(!hsh||!hl)return;
+  const q=(S.q.hist||'').trim().toLowerCase();
+  const all=S.log.filter(e=>e.kind==='count'&&e.ok===myKey());
+  const hit=q?all.filter(e=>(String(e.it.code)+' '+e.it.desc).toLowerCase().includes(q)):all;
+  const mine=hit.slice(0,q?300:100);
+  const fsh=S.isAdmin?[]:myShelves().filter(x=>blClosed(x.key)).sort((a,b)=>a.name.localeCompare(b.name,'pt',{numeric:true}));
+  hsh.innerHTML=fsh.length?'<h2 style="margin:4px 0 0;font-size:15px">🔒 Prateleiras fechadas</h2>'+fsh.map(s=>'<button class="shelf" data-act="openshelf" data-sk="'+esc(s.key)+'"><div><div class="t">📍 '+esc(shName(s))+'</div><div class="sub">toque para ver os itens contados'+(rrMine(s.key)?' · pedido de reabertura enviado':'')+'</div></div><div class="c">'+blChip(s.key)+'</div></button>').join('')+'<h2 style="margin:10px 0 0;font-size:15px">Contagens enviadas</h2>':'';
+  hl.innerHTML=(q&&all.length?'<div class="sub" style="margin:0 2px 8px">'+hit.length+' de '+all.length+' contagens</div>':'')+(mine.length?'<div class="card"><div class="bd feed">'+mine.map(e=>'<div class="ev"><span class="tm">'+fmtT(e.t)+'</span><div style="min-width:0"><b>'+esc(e.label)+'</b> · <span class="mono">'+esc(e.it.code)+'</span> '+esc(e.it.desc)+'<div class="sub">'+esc(e.it.shelf)+(e.it.sec?' / '+esc(e.it.sec):'')+' · '+fmtQ(e.q)+' '+esc(e.it.un)+(e.pend?' · <b>na fila de envio</b>':'')+'</div></div></div>').join('')+'</div></div>':'<div class="card"><div class="empty">'+(q&&all.length?'Nenhuma contagem sua com esse código ou descrição.':'Você ainda não enviou contagens.')+'</div></div>');
 }
 function updateOpList(){
   const host=$('#oplist');if(!host)return;
