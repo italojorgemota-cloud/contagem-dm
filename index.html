@@ -669,7 +669,7 @@ async function flush(){
     pushPresence();
   }
 }
-function roundLabel(it){return (it.cnt.length+1<=4?ordn(it.cnt.length+1)+' contagem':'Contagem')+(it.reopened&&!it.cnt.length?' · recontagem':'')}
+function roundLabel(it){if(rcOpen(it)){const ix=it.cnt.findIndex(c=>c.ok===myKey());if(ix>=0&&ix<4)return ordn(ix+1)+' contagem'}return (it.cnt.length+1<=4?ordn(it.cnt.length+1)+' contagem':'Contagem')+(it.reopened&&!it.cnt.length?' · recontagem':'')}
 function setDraft(it,val,r){
   const m=S.local.map[it.id];
   if(val==null||(m&&m.q!=null&&normQ(val)===normQ(m.q))){
@@ -954,6 +954,7 @@ function searchItems(){
 
 function canRecount(it){
   const k=myKey();
+  if(rcOpen(it))return true;
   if(it.state==='pend')return !!it.reopened;
   if(it.state!=='rec2'&&it.state!=='rec3'&&it.state!=='rec4')return false;
   /* 2ª, 3ª e 4ª contagem só aparecem para quem o gestor escolheu */
@@ -963,6 +964,7 @@ const lround=m=>parseInt(m&&m.rd,10)||1;
 function recountItems(){
   const out=[];
   for(const it of S.items.values()){const m=S.local.map[it.id];if((canRecount(it)&&it.state!=='rec2')||(m&&m.r&&lround(m)!==2))out.push(it)}
+  for(const it of rcReopened())if(!out.includes(it))out.push(it);
   return out.sort((a,b)=>(b.cnt.length-a.cnt.length)||byLoc(a,b));
 }
 function secondItems(){
@@ -1041,7 +1043,7 @@ function drawOpContent(){
   }
   if(v.page==='procurar'){
     opMode='procurar';lastListKey='';
-    const l=searchItems().sort(byLoc),sig=l.map(i=>i.id+(foundOpen.has(i.id)?'*':'')+'@'+locTxt(i)).join('|');
+    const l=searchItems().sort(byLoc),sig=l.map(i=>i.id+(foundOpen.has(i.id)?'*':'')).join('|');
     if(host.dataset.psig===sig&&host.querySelector('#plist'))return;
     host.dataset.psig=sig;
     host.innerHTML=opNav('procurar')+ro+'<div><h1 class="hero">🔎 Procurar itens</h1><div class="sub">O gestor pediu que você procure estes itens. Se achar em outro lugar, informe a quantidade e o novo endereço.</div></div>'+
@@ -1129,7 +1131,7 @@ function updateXList(){
 function wantedItems(){
   const v=S.opView,q=(S.q.op||'').trim().toLowerCase();
   let list;
-  if(v.kind==='recount'){list=recList();if(S.rf&&S.rf!=='2')list=list.filter(it=>it.cnt.length+1===Number(S.rf))}
+  if(v.kind==='recount'){list=recList();if(S.rf&&S.rf!=='2')list=list.filter(it=>it.cnt.length+1===Number(S.rf)||rcOpen(it))}
   else{
     const sh=myShelfView(v.shelf);if(!sh)return[];
     list=sh.items.filter(it=>it.state==='pend'||(canRecount(it)&&it.state!=='rec2')||S.local.map[it.id]).sort(byLoc);
@@ -1154,7 +1156,7 @@ function updateOpList(){
   for(const [id,el] of rows)if(!ids.has(id)){el.remove();rows.delete(id)}
   const desired=[],hk=new Set();let lastH='';
   for(const it of want){
-    const hkey=(v.kind==='recount'?(it.cnt.length+1>=3?'🔁 '+Math.min(it.cnt.length+1,4)+'ª contagem · ':(it.cnt.length+1===2?'2ª contagem · ':''))+(adOv(it)||it.shelf)+' · ':'')+(adOv(it)&&v.kind==='recount'?'':(adOv(it)||it.sec||'Sem seção'));
+    const hkey=(v.kind==='recount'?(it.cnt.length+1>=3?'🔁 '+Math.min(it.cnt.length+1,4)+'ª contagem · ':(it.cnt.length+1===2?'2ª contagem · ':''))+it.shelf+' · ':'')+(it.sec||'Sem seção');
     if(hkey!==lastH){lastH=hkey;let h=heads.get(hkey);if(!h){h=document.createElement('div');h.className='sec';h.textContent=hkey;heads.set(hkey,h)}desired.push(h);hk.add(hkey)}
     let r=rows.get(it.id);if(!r){r=makeRow(it);rows.set(it.id,r)}
     paintRow(r,it);desired.push(r);
@@ -1180,7 +1182,7 @@ function makeRow(it){
     '<div class="sent"><span class="q"></span><span class="chip warn pend"></span><button class="lnk" type="button">alterar</button></div>'+
     '<div class="nlr" style="grid-column:1/-1;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="lnk nlb" type="button">Produto não encontrado</button><span class="chip bad nlc" hidden>✗ Produto não localizado</span><button class="lnk nlu" type="button" hidden>desfazer</button></div>'+
     '<div class="adrow" style="grid-column:1/-1;display:none"><div class="adprev sub" style="margin-bottom:6px"></div><div class="field"><label>ENDEREÇO ONDE ESTÁ (CONFIRA OU CORRIJA)</label><input class="adr" type="text" autocomplete="off" placeholder="Ex.: P14-D2"></div></div>';
-  $('.c',el).textContent=it.code+(dupWh(it)?' · '+dupWh(it):'');$('.s',el).textContent=adOv(it)||(S.opView.kind==='recount'?it.shelf+(it.sec?' / '+it.sec:''):(it.sec||it.shelf));
+  $('.c',el).textContent=it.code+(dupWh(it)?' · '+dupWh(it):'');$('.s',el).textContent=S.opView.kind==='recount'?it.shelf+(it.sec?' / '+it.sec:''):(it.sec||it.shelf);
   if(it.moved)$('.s',el).textContent='📍 '+it.moved;
   $('.desc',el).textContent=it.desc;$('.un',el).textContent=it.un;
   {const adi=$('.adr',el);adi.addEventListener('input',()=>{adm[it.id]=adi.value.trim()});const z=document.createElement('button');z.type='button';z.className='btn sm nlz';z.hidden=true;z.style.marginTop='8px';z.textContent='Não encontrei este produto (contar 0)';z.onclick=()=>{const q=$('.qty',el);q.value='0';q._zok=true;q.dispatchEvent(new Event('input'));q._zok=false};$('.adrow',el).appendChild(z);const ph=document.createElement('div');ph.className='adph';ph.style.marginTop='8px';$('.adrow',el).appendChild(ph)}
@@ -1203,9 +1205,8 @@ function makeRow(it){
 }
 function nextOpen(el){let n=el.nextElementSibling;while(n){if(n.classList.contains('it')&&!n.classList.contains('sentst'))return $('input',n);n=n.nextElementSibling}return null}
 function paintRow(el,it){
-  {const se=$('.s',el),tx=adOv(it)||(S.opView.kind==='recount'?it.shelf+(it.sec?' / '+it.sec:''):(it.sec||it.shelf));if(se&&se.textContent!==tx)se.textContent=tx}
   const m=S.local.map[it.id],ed=editing.has(it.id);
-  const hasDraft=!!(m&&m.dr!=null),sent=!!(m&&m.q!=null&&!hasDraft&&!ed);
+  const hasDraft=!!(m&&m.dr!=null),sent=!!(m&&m.q!=null&&!hasDraft&&!ed&&!rcOpen(it));
   el.classList.toggle('sentst',sent);el.classList.toggle('has',hasDraft);
   {const rl=(m&&m.rd)||roundLabel(it),rn=parseInt(rl,10)||1;const r=$('.rd',el);r.textContent=rn>=3?'🔁 '+rl+' (recontagem)':(rn===2?'2ª contagem':rl);r.dataset.n=rn;r.className='rd n'+Math.min(rn,4);r.hidden=rn<2;el.dataset.n=rn>=3?Math.min(rn,4):''}
   {const lf=S.fl.list.find(e=>e.id===it.id),fl=lf?lf.st==='nao':!!(it.find&&it.find.st==='nao'),has=!!(m&&(m.q!=null||m.dr!=null))||it.cnt.length>0;
@@ -1282,20 +1283,7 @@ function managerBody(){
     default:return vDashboard();
   }
 }
-const adNo=it=>!!(it.xo||!it.shelf||it.shelf==='Sem endereço'||it.shelf==='Fora do estoque');
-/* AW: item sem endereço no inventário mostra o endereço da base (gestor) ou o publicado pelo gestor (coletor) */
-const adOv=it=>{if(!ceOn()||!adNo(it))return'';const a=S.addr.get(it.code);if(a)return addrTxt(a);const r=S.search&&S.meta&&S.search.inv===S.meta.inv&&S.search.adr&&S.search.adr[it.id];return r||it.moved||''};
-const locTxt=it=>adOv(it)||it.shelf+(it.sec?' / '+it.sec:'');
-function adrSync(){
-  try{
-    if(!ceOn()||!S.isAdmin||!S.canWrite||!S.meta||!S.db||!S.addr||!S.addr.size)return;
-    const m={};for(const it of S.items.values())if(adNo(it)){const a=S.addr.get(it.code);if(a)m[it.id]=addrTxt(a)}
-    const cur=(S.search&&S.search.inv===S.meta.inv&&S.search.adr)||{},st=o=>Object.keys(o).sort().map(k=>k+'='+o[k]).join('|');
-    if(st(cur)===st(m))return;
-    writeDoc(S.db.doc('search/current'),{inv:S.meta.inv,adr:m}).catch(()=>{});
-  }catch(e){}
-}
-setInterval(adrSync,6000);
+const locTxt=it=>it.shelf+(it.sec?' / '+it.sec:'');
 
 S.dgopen=new Set();
 function dgLocais(o,asg){
@@ -2218,7 +2206,6 @@ function bItems(){
   let l=[...S.items.values()].filter(it=>it.state==='pend'&&!it.cnt.length);
   if(f)l=l.filter(it=>bStatus(it)===f);
   if(g)l=l.filter(it=>(it.grp||'(Sem grupo)')===g);
-  {const bd=bdMode();if(bd!=='all'){const M=ceMap();l=l.filter(it=>{const e=M.get(it.id);if(bd==='end')return e&&e.sd;if(bd==='endn')return e&&!e.sd;return bd==='com'?(it.erp==null||it.erp>0):(it.erp!=null&&it.erp<=0)})}}
   if(S.dep)l=l.filter(it=>it.sk===S.dep);
   if(q)l=l.filter(it=>(it.code+' '+it.desc).toLowerCase().includes(q));
   return l.sort(byLoc);
@@ -2226,8 +2213,8 @@ function bItems(){
 function bBody(){
   const l=bItems();
   if(!l.length)return'<tr><td colspan="8" class="empty">Nenhum item sem contagem neste filtro.</td></tr>';
-  const nm=k=>k==='*'?'todos':((knownOps().find(o=>o.key===k)||{}).name||k),CM=ceMap();
-  return l.slice(0,300).map(it=>{const b=bStatus(it);return'<tr><td><input type="checkbox" data-chg="bsel" data-id="'+esc(it.id)+'"'+(S.bsel.has(it.id)?' checked':'')+' aria-label="Selecionar '+esc(it.code)+'"></td><td class="mono">'+esc(it.code)+'</td><td class="wc">'+esc(it.desc)+dupTag(it)+'</td><td class="sub">'+esc(it.grp||'')+'</td><td>'+(CM.get(it.id)?'<b>'+esc(CM.get(it.id).end)+'</b><div class="sub">'+esc(CM.get(it.id).pr)+'</div>':esc(locTxt(it)))+'</td>'+(ceOn()?'<td class="r num">'+(it.erp==null?'–':fmtQ(it.erp)+' '+esc(it.un))+'</td>':'')+'<td><span class="chip '+B_CHIP[b]+'">'+B_TXT[b]+'</span>'+(b==='busca'?'<div class="sub">para '+esc(nm(it.sreq.to))+'</div>':'')+(b==='nao'&&it.find?'<div class="sub">'+esc(it.find.op)+' · '+fmtDT(it.find.t)+'</div>':'')+'</td><td>'+(b==='nao'?'<button class="btn sm" data-act="bzero" data-id="'+esc(it.id)+'">Fechar como 0</button>':'')+'</td></tr>'}).join('')+(l.length>300?'<tr><td colspan="8" class="sub" style="text-align:center">Mostrando 300 de '+fmtN(l.length)+'.</td></tr>':'');
+  const nm=k=>k==='*'?'todos':((knownOps().find(o=>o.key===k)||{}).name||k);
+  return l.slice(0,300).map(it=>{const b=bStatus(it);return'<tr><td><input type="checkbox" data-chg="bsel" data-id="'+esc(it.id)+'"'+(S.bsel.has(it.id)?' checked':'')+' aria-label="Selecionar '+esc(it.code)+'"></td><td class="mono">'+esc(it.code)+'</td><td class="wc">'+esc(it.desc)+dupTag(it)+'</td><td class="sub">'+esc(it.grp||'')+'</td><td>'+esc(locTxt(it))+'</td><td><span class="chip '+B_CHIP[b]+'">'+B_TXT[b]+'</span>'+(b==='busca'?'<div class="sub">para '+esc(nm(it.sreq.to))+'</div>':'')+(b==='nao'&&it.find?'<div class="sub">'+esc(it.find.op)+' · '+fmtDT(it.find.t)+'</div>':'')+'</td><td>'+(b==='nao'?'<button class="btn sm" data-act="bzero" data-id="'+esc(it.id)+'">Fechar como 0</button>':'')+'</td></tr>'}).join('')+(l.length>300?'<tr><td colspan="8" class="sub" style="text-align:center">Mostrando 300 de '+fmtN(l.length)+'.</td></tr>':'');
 }
 function vBusca(){
   if(!S.meta)return noInv();
@@ -2240,11 +2227,11 @@ function vBusca(){
   h+='<div class="card"><div class="hd"><h2>🔎 Itens sem contagem</h2><span class="sub">'+(S.cl.has('busca-sus')?fmtN(all.length)+' item(ns) · card suspenso':'marque os itens e peça a busca à equipe')+'</span><span class="sp" style="flex:1"></span><button class="btn sm" data-act="cltog" data-k="busca-sus" aria-expanded="'+!S.cl.has('busca-sus')+'" title="Esconde ou mostra a lista de itens sem contagem">'+(S.cl.has('busca-sus')?'▸ Reativar':'⏸ Suspender')+'</button></div><div class="bd stack"'+(S.cl.has('busca-sus')?' style="display:none"':'')+'>'+
     '<div class="row"><div class="field" style="flex:1;min-width:180px"><label for="bq">BUSCAR</label><input type="search" id="bq" data-inp="bq" placeholder="Código ou descrição" value="'+esc(S.q.bq||'')+'"></div>'+
     '<div class="field"><label for="bg">GRUPO</label><select id="bg" data-chg="bg"><option value="">Todos</option>'+gs.map(g=>'<option'+(S.q.bg===g?' selected':'')+'>'+esc(g)+'</option>').join('')+'</select></div>'+
-    depSelect().replace('data-chg="dep"','data-chg="dep"')+(ceOn()?'<div class="field"><label for="bd">ORIGEM / SALDO</label><select id="bd" data-chg="bd">'+[['end','Faltou nas prateleiras endereçadas · com saldo'],['endn','Faltou nas prateleiras endereçadas · sem saldo'],['com','Todos sem contagem · com saldo'],['sem','Todos sem contagem · sem saldo'],['all','Todos sem contagem']].map(o=>'<option value="'+o[0]+'"'+(bdMode()===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div>':'')+
+    depSelect().replace('data-chg="dep"','data-chg="dep"')+
     '<div class="field"><label for="bs">SITUAÇÃO</label><select id="bs" data-chg="bs"><option value="">Todas</option><option value="sem"'+(S.q.bs==='sem'?' selected':'')+'>Sem pedido</option><option value="busca"'+(S.q.bs==='busca'?' selected':'')+'>Em busca</option><option value="nao"'+(S.q.bs==='nao'?' selected':'')+'>Produto não localizado</option></select></div></div>'+
     '<div class="row"><button class="btn sm" data-act="bvis">Marcar visíveis</button><button class="btn sm" data-act="bnone">Limpar marcação</button><span class="sub" id="bcount">'+S.bsel.size+' marcado(s)</span><span class="sp" style="flex:1"></span>'+
     '<div class="field"><label for="bto">ENVIAR PARA</label><select id="bto"><option value="*">Todos os operadores</option>'+ops.map(o=>'<option value="'+esc(o.key)+'">'+esc(o.name)+'</option>').join('')+'</select></div><button class="btn primary" data-act="breq">🔎 Pedir busca</button></div>'+
-    '<div class="scroll"><table class="tbl"><thead><tr><th></th><th>Código</th><th>Descrição</th><th>Grupo</th><th>Endereço'+(ceOn()?' (endereçamento)':' no inventário')+'</th>'+(ceOn()?'<th class="r">Saldo ERP</th>':'')+'<th>Situação</th><th></th></tr></thead><tbody id="busca-body">'+bBody()+'</tbody></table></div></div></div>';
+    '<div class="scroll"><table class="tbl"><thead><tr><th></th><th>Código</th><th>Descrição</th><th>Grupo</th><th>Endereço no inventário</th><th>Situação</th><th></th></tr></thead><tbody id="busca-body">'+bBody()+'</tbody></table></div></div></div>';
   h+='<div class="card"><div class="hd"><h2>📍 Achados em outro endereço</h2><button class="btn sm" data-act="bxl">⬇ Exportar sem contagem (.xlsx)</button></div><div class="bd scroll">'+
     (ach.length?'<table class="tbl"><thead><tr><th>Código</th><th>Descrição</th><th>Endereço no inventário</th><th>Endereço achado</th><th class="r">Qtd.</th><th>Quem</th><th>Situação</th><th></th></tr></thead><tbody>'+
     ach.sort(byLoc).map(it=>{const ca=addrTxt(S.addr.get(it.code)),k=statusKey(it);return'<tr><td class="mono">'+esc(it.code)+'</td><td class="wc">'+esc(it.desc)+dupTag(it)+'</td><td>'+esc(locTxt(it))+'</td><td><b>'+esc(it.moved)+'</b></td><td class="r num">'+fmtQ(it.find.q)+'</td><td>'+esc(it.find.op)+'</td><td><span class="chip '+STATE_CHIP[k]+'">'+ST_CHIP_TXT[k]+'</span></td><td>'+(ca===it.moved?'<span class="chip ok">✓ no cadastro de endereços</span>':'<button class="btn sm" data-act="addrapply" data-id="'+esc(it.id)+'">Aplicar ao endereçamento</button>')+'</td></tr>'}).join('')+'</tbody></table>':'<div class="empty">Nenhum item foi achado em outro endereço ainda.</div>')+'</div></div>';
@@ -2252,9 +2239,9 @@ function vBusca(){
 }
 function exportBusca(){
   if(typeof XLSX==='undefined'){toast('Biblioteca de planilhas não carregou');return}
-  const rows=[...S.items.values()].filter(it=>it.state==='pend'&&!it.cnt.length).sort(byLoc).map(it=>({c:it.code,d:it.desc,g:it.grp||'',e:locTxt(it),q:it.erp==null?'':it.erp,s:B_TXT[bStatus(it)].replace(/^[^A-Za-zÀ-ú]+/,'')}));
+  const rows=[...S.items.values()].filter(it=>it.state==='pend'&&!it.cnt.length).sort(byLoc).map(it=>({c:it.code,d:it.desc,g:it.grp||'',e:locTxt(it),s:B_TXT[bStatus(it)].replace(/^[^A-Za-zÀ-ú]+/,'')}));
   const wb=XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb,mkSheet(rows,[{h:'Código',k:'c',w:16},{h:'Descrição',k:'d',w:46},{h:'Grupo',k:'g',w:28},{h:'Endereço no inventário',k:'e',w:26},{h:'Saldo ERP',k:'q',w:11},{h:'Situação',k:'s',w:18}]),'Sem contagem');
+  XLSX.utils.book_append_sheet(wb,mkSheet(rows,[{h:'Código',k:'c',w:16},{h:'Descrição',k:'d',w:46},{h:'Grupo',k:'g',w:28},{h:'Endereço no inventário',k:'e',w:26},{h:'Situação',k:'s',w:18}]),'Sem contagem');
   saveXlsx(wb,'Sem_contagem_'+fileBase().slice(11)+'.xlsx');
 }
 
@@ -3190,9 +3177,19 @@ function relColGet(){if(!S.relCol){try{S.relCol=JSON.parse(store.get('ci:relcol'
 const relColBtn=v=>'<button class="btn sm" type="button" data-act="relcol" data-v="'+v+'" aria-expanded="'+(!relColGet()[v])+'" style="margin-left:auto">'+(relColGet()[v]?'▸ Expandir':'▾ Recolher')+'</button>';
 const relColHid=v=>relColGet()[v]?' hidden':'';
 function rcOpen(it){
-  const a=(S.assign&&S.meta&&S.assign.inv===S.meta.inv&&S.assign.map)||{},m=S.local.map[it.id];
-  const ro=Number(a['rc:'+it.id+':'+myKey()])||0;
-  return !!(ro&&m&&m.q!=null&&ro>(Number(m.t)||0));
+  if(!it||!S.meta||!S.assign||S.assign.inv!==S.meta.inv||!S.assign.map)return false;
+  const k=myKey(),ro=Number(S.assign.map['rc:'+it.id+':'+k])||0;
+  if(!ro)return false;
+  /* reaberta para mim: vale se eu já contei este item e ainda não reenviei depois da reabertura (mesmo sem registro local neste aparelho) */
+  const m=S.local.map[it.id];let last=m&&m.q!=null?(Number(m.t)||0):0,mine=!!(m&&m.q!=null);
+  for(const c of (it.hist||it.cnt||[])){if(c.ok===k||(c.oks&&c.oks.includes(k))){mine=true;if((c.t||0)>last)last=c.t||0}}
+  return mine&&ro>last;
+}
+function rcReopened(){
+  const out=[];if(!S.meta||!S.assign||S.assign.inv!==S.meta.inv||!S.assign.map)return out;
+  const suf=':'+myKey();
+  for(const k of Object.keys(S.assign.map)){if(k.startsWith('rc:')&&k.endsWith(suf)){const it=S.items.get(k.slice(3,k.length-suf.length));if(it&&rcOpen(it))out.push(it)}}
+  return out;
 }
 function rc34Body(){
   const q=String(S.rc34q||'').trim().toLowerCase(),a=(S.assign&&S.meta&&S.assign.inv===S.meta.inv&&S.assign.map)||{},rows=[];
@@ -4009,13 +4006,6 @@ function relProducts(sh){
 
 /* ===== conferência do endereçamento por prateleira (só no app AW) ===== */
 const ceOn=()=>(window.FIREBASE_CONFIG||{}).projectId==='contagem-aw';
-/* "Prateleira 3", "Prat. 3" ou "P3" valem o mesmo local do endereçamento (P3) */
-function ceKey(name){
-  const p=lsParse(name),L=p.let,nz=x=>String(x).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
-  if(LS_TIPOS[L])return p.key;
-  for(const [c,lab] of Object.entries(LS_TIPOS)){const w=nz(lab),l=nz(L);if(l.length>=3&&w.startsWith(l))return c+p.key.slice(L.length)}
-  return p.key;
-}
 var _ce={k:null,m:null};
 function ceIndex(){
   if(_ce.k===S.addr&&_ce.m)return _ce.m;
@@ -4025,90 +4015,48 @@ function ceIndex(){
 }
 /* itens do endereçamento que pertencem a esta prateleira e ainda não foram contados nela */
 function ceCalc(sh){
-  const key=ceKey(sh.name),rnd=sh.r2?2:1,list=ceIndex().get(key)||[];
+  const key=lsParse(sh.name).key,rnd=sh.r2?2:1,list=ceIndex().get(key)||[];
   const here=new Set(relProducts(sh).map(x=>zc(x.code)));
   const byCode=new Map();for(const it of S.items.values())byCode.set(zc(it.code),it);
   const base=stockBase(),bm=new Map(base.map(x=>[zc(x.c),x])),cp=cpIndex();
-  const rows=[];let ok=0,exc=0;
-  const ex=(S.gstat&&S.meta&&S.gstat.inv===S.meta.inv&&S.gstat.excl)||{};
+  const rows=[];let ok=0;
   for(const [code,a] of list){
     const z=zc(code);if(here.has(z)){ok++;continue}
     const b=bm.get(z),r=cp.get(z),it=byCode.get(z);
-    {const g0=(b&&b.g)||(r&&r.grp)||(it&&it.grp)||'',e0=g0&&ex[exKey(g0)];if(e0&&!e0.off){exc++;continue}}
-    const outra=!!(it&&it.cnt.length);
-    {const q0=b?b.q:(it&&it.erp!=null?it.erp:null);rows.push({id:it?it.id:'',st:it?bStatus(it):'sem',c:String(code),d:(b&&b.d)||(r&&r.desc)||(it&&it.desc)||'',g:(b&&b.g)||(r&&r.grp)||(it&&it.grp)||'',q:q0,sd:q0==null||q0>0,u:(b&&b.u)||(r&&r.un)||(it&&it.un)||'',end:addrTxt(a),outra})}
+    const outra=!!(it&&it.cnt.some(c=>c.parts&&(c.rnd===2?2:1)===rnd));
+    rows.push({c:String(code),d:(b&&b.d)||(r&&r.desc)||(it&&it.desc)||'',g:(b&&b.g)||(r&&r.grp)||(it&&it.grp)||'',q:b?b.q:(it&&it.erp!=null?it.erp:null),u:(b&&b.u)||(r&&r.un)||(it&&it.un)||'',end:addrTxt(a),outra});
   }
   const falta=rows.filter(x=>!x.outra),outras=rows.filter(x=>x.outra);
   const cmp=(x,y)=>String(x.end).localeCompare(String(y.end),'pt',{numeric:true})||String(x.c).localeCompare(String(y.c),'pt',{numeric:true});
   falta.sort(cmp);outras.sort(cmp);
-  return{key,total:list.length-exc,ok,falta,faltaS:falta.filter(x=>x.sd),faltaN:falta.filter(x=>!x.sd),outras,exc};
+  return{key,total:list.length,ok,falta,outras};
 }
-function ceOpsSel(){
-  const ops=(typeof knownOps==='function'?knownOps():[]);
-  return'<select id="ceto" data-chg="ceto" aria-label="Quem vai procurar" style="min-height:34px;padding:3px 8px;max-width:200px"><option value="*"'+((S.ceto||'*')==='*'?' selected':'')+'>Todos os coletores</option>'+ops.map(o=>'<option value="'+esc(o.key)+'"'+(S.ceto===o.key?' selected':'')+'>'+esc(o.name)+'</option>').join('')+'</select>';
-}
-function ceStChip(x){return x.st==='busca'?' <span class="chip warn">🔎 em busca</span>':x.st==='nao'?' <span class="chip bad">✗ não localizado</span>':''}
 function ceBody(sh){
   const R=ceCalc(sh);
   if(!R.total)return'<div class="note warn">Não há endereços da prateleira <b>'+esc(R.key)+'</b> na base de endereçamento. O nome da prateleira precisa começar com a letra e o número do endereço (ex.: P14 ou AR2). Confira o nome da prateleira ou carregue a base em Endereçamento.</div>';
-  const tb=(l,st)=>l.length?'<div class="scroll"><table class="tbl"><thead><tr><th>Endereço</th><th>Código / Produto</th><th>Grupo</th><th class="r">Saldo ERP</th></tr></thead><tbody>'+l.map(x=>'<tr><td>'+esc(x.end)+'</td><td class="wc"><span class="mono sub">'+esc(x.c)+'</span><br>'+esc(x.d||'(sem descrição)')+(st?ceStChip(x):'')+(st&&!x.id?' <span class="chip">fora do inventário exportado</span>':'')+'</td><td class="wc">'+esc(x.g)+'</td><td class="r num">'+(x.q==null?'–':fmtQ(x.q)+' '+esc(x.u))+'</td></tr>').join('')+'</tbody></table></div>':'';
-  const pend=R.faltaS.filter(x=>x.id&&x.st==='sem').length;
-  return'<div class="stack" style="gap:8px"><div class="sub">Base de endereçamento da prateleira <b>'+esc(R.key)+'</b>: '+R.total+' produtos · '+R.ok+' contados · <b>'+R.faltaS.length+' sem contagem com saldo no ERP</b>'+(R.faltaN.length?' · '+R.faltaN.length+' sem saldo':'')+(R.outras.length?' · '+R.outras.length+' contados em outra prateleira':'')+'.</div>'+
-    (R.faltaS.length?'<div class="note warn"><b>Procurar ('+R.faltaS.length+'):</b> estes produtos têm saldo no ERP e estão endereçados nesta prateleira, mas ninguém contou.</div><div class="row" style="align-items:center;gap:8px">'+ceOpsSel()+'<button class="btn sm primary" data-act="cereq" data-sk="'+esc(sh.key)+'"'+(pend?'':' disabled')+'>🔎 Pedir para procurar ('+pend+')</button></div>'+tb(R.faltaS,true):'<div class="note ok">✓ Nenhum produto com saldo ficou sem contagem nesta prateleira.</div>')+
-    (R.faltaN.length?'<div class="sub" style="margin-top:6px"><b>Sem saldo no ERP ('+R.faltaN.length+'):</b> estão no endereçamento, mas o estoque está zerado. Provavelmente não existem fisicamente, não precisa procurar.</div>'+tb(R.faltaN,false):'')+
-    (R.outras.length?'<div class="sub" style="margin-top:6px"><b>Já contados fora desta prateleira ('+R.outras.length+'):</b> contados em outra prateleira ou na 2ª contagem. O endereço da base pode estar desatualizado.</div>'+tb(R.outras,false):'')+'</div>';
-}
-async function ceRequest(ids,to,n){
-  ids=ids.filter(Boolean);if(!ids.length){toast('Nenhum produto para pedir busca');return}
-  const t=Date.now(),items={};ids.forEach(id=>{items[id]={t,to}});
-  try{await writeDoc(S.db.doc('search/current'),{inv:S.meta.inv,items});toast('Pedido de busca enviado ('+ids.length+(ids.length>1?' itens':' item')+') para '+(to==='*'?'todos os coletores':nameOfKey(to)),4500);const h=$('#rel-closed');if(h)h.innerHTML=relClosedBody()}catch(e){toast('Não foi possível enviar o pedido')}
-}
-const ceIds=R=>R.faltaS.filter(x=>x.id&&x.st==='sem').map(x=>x.id);
-function ceAll(){
-  const G=relGroups().filter(g=>g.done);
-  return G.map(g=>({g,R:ceCalc(g.sh)}));
-}
-const bdMode=()=>ceOn()?(S.q.bd==null?'end':S.q.bd):'all';
-function ceMap(){
-  const m=new Map();if(!ceOn())return m;
-  for(const{g,R}of ceAll())for(const x of R.falta)if(x.id&&!m.has(x.id))m.set(x.id,{end:x.end,pr:g.sh.name,sd:x.sd});
-  return m;
-}
-function ceAllBar(){
-  if(!ceOn())return'';
-  const A=ceAll();if(!A.length)return'';
-  const falta=A.reduce((a,x)=>a+x.R.faltaS.length,0),sd=A.reduce((a,x)=>a+x.R.faltaN.length,0),sb=A.filter(x=>!x.R.total).length,pend=A.reduce((a,x)=>a+ceIds(x.R).length,0);
-  return'<div class="note '+(falta?'warn':'ok')+'" style="margin-bottom:8px"><div><b>Conferência do endereçamento:</b> '+A.length+(A.length===1?' prateleira fechada':' prateleiras fechadas')+' · '+(falta?'<b>'+falta+' produtos com saldo no ERP sem contagem</b>':'nenhum produto com saldo faltando')+(sd?' · '+sd+' sem saldo (não precisa procurar)':'')+(sb?' · '+sb+' sem base de endereços':'')+'.</div>'+
-    '<div class="row" style="align-items:center;gap:8px;margin-top:6px">'+(falta?ceOpsSel()+'<button class="btn sm primary" data-act="cereqall"'+(pend?'':' disabled')+'>🔎 Pedir para procurar tudo ('+pend+')</button>':'')+'<button class="btn sm" data-act="cexall">⬇ XLSX de todas</button></div></div>';
-}
-function ceAllXlsx(){
-  if(typeof XLSX==='undefined'){toast('Biblioteca de planilhas não carregou');return}
-  const A=ceAll();if(!A.length){toast('Nenhuma prateleira fechada ainda');return}
-  const sum=A.map(({g,R})=>({p:g.sh.name+(g.sh.r2?' (2ª)':' (1ª)'),k:R.key,t:R.total,c:R.ok,f:R.faltaS.length,n:R.faltaN.length,o:R.outras.length,s:R.total?(R.faltaS.length?'Procurar':'Completa'):'Sem base de endereços'}));
-  const det=[];A.forEach(({g,R})=>{R.faltaS.forEach(x=>det.push({p:g.sh.name,s:'Procurar: sem contagem, com saldo no ERP',e:x.end,c:x.c,d:x.d,g:x.g,q:x.q==null?'':x.q,u:x.u}));R.faltaN.forEach(x=>det.push({p:g.sh.name,s:'Sem contagem e sem saldo no ERP',e:x.end,c:x.c,d:x.d,g:x.g,q:x.q==null?'':x.q,u:x.u}));R.outras.forEach(x=>det.push({p:g.sh.name,s:'Contado em outra prateleira',e:x.end,c:x.c,d:x.d,g:x.g,q:x.q==null?'':x.q,u:x.u}))});
-  const wb=XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb,mkSheet(sum,[{h:'Prateleira',k:'p',w:22},{h:'Local no endereçamento',k:'k',w:16},{h:'Endereçados',k:'t',w:12},{h:'Contados',k:'c',w:10},{h:'Sem contagem (com saldo)',k:'f',w:22},{h:'Sem contagem (sem saldo)',k:'n',w:22},{h:'Contados em outra',k:'o',w:16},{h:'Situação',k:'s',w:22}]),'Resumo');
-  XLSX.utils.book_append_sheet(wb,mkSheet(det,[{h:'Prateleira',k:'p',w:18},{h:'Situação',k:'s',w:40},{h:'Endereço',k:'e',w:18},{h:'Código',k:'c',w:14},{h:'Descrição',k:'d',w:50},{h:'Grupo',k:'g',w:30},{h:'Saldo ERP',k:'q',w:11},{h:'Un.',k:'u',w:7}]),'Faltou contar');
-  saveXlsx(wb,'Conferencia_enderecamento_'+new Date().toISOString().slice(0,10)+'.xlsx');
+  const tb=(l,cls)=>l.length?'<div class="scroll"><table class="tbl"><thead><tr><th>Endereço</th><th>Código / Produto</th><th>Grupo</th><th class="r">Saldo ERP</th></tr></thead><tbody>'+l.map(x=>'<tr><td>'+esc(x.end)+'</td><td class="wc"><span class="mono sub">'+esc(x.c)+'</span><br>'+esc(x.d||'(sem descrição)')+'</td><td class="wc">'+esc(x.g)+'</td><td class="r num">'+(x.q==null?'–':fmtQ(x.q)+' '+esc(x.u))+'</td></tr>').join('')+'</tbody></table></div>':'';
+  return'<div class="stack" style="gap:8px"><div class="sub">Base de endereçamento da prateleira <b>'+esc(R.key)+'</b>: '+R.total+' produtos · '+R.ok+' contados · <b>'+R.falta.length+' sem contagem</b>'+(R.outras.length?' · '+R.outras.length+' contados em outra prateleira':'')+'.</div>'+
+    (R.falta.length?'<div class="note warn"><b>Faltou contar ('+R.falta.length+'):</b> peça para a equipe procurar estes produtos. Se estiverem em outro endereço, eles contam normalmente ou usam "Produto não localizado".</div>'+tb(R.falta):'<div class="note ok">✓ Todos os produtos endereçados nesta prateleira foram contados.</div>')+
+    (R.outras.length?'<div class="sub" style="margin-top:6px"><b>Contados em outra prateleira ('+R.outras.length+'):</b> o endereço da base pode estar desatualizado.</div>'+tb(R.outras):'')+'</div>';
 }
 function ceXlsx(sk){
   const sh=manualShelves().find(s=>s.key===sk);if(!sh)return;
   if(typeof XLSX==='undefined'){toast('Biblioteca de planilhas não carregou');return}
-  const R=ceCalc(sh),all=R.faltaS.map(x=>Object.assign({},x,{st:'Procurar: sem contagem, com saldo no ERP'})).concat(R.faltaN.map(x=>Object.assign({},x,{st:'Sem contagem e sem saldo no ERP'}))).concat(R.outras.map(x=>Object.assign({},x,{st:'Contado em outra prateleira'})));
+  const R=ceCalc(sh),all=R.falta.map(x=>Object.assign({st:'Sem contagem'},x)).concat(R.outras.map(x=>Object.assign({st:'Contado em outra prateleira'},x)));
   if(!all.length){toast('Nada faltando nesta prateleira');return}
   const wb=XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb,mkSheet(all.map(x=>({s:x.st,e:x.end,c:x.c,d:x.d,g:x.g,q:x.q==null?'':x.q,u:x.u})),[{h:'Situação',k:'s',w:40},{h:'Endereço',k:'e',w:18},{h:'Código',k:'c',w:14},{h:'Descrição',k:'d',w:50},{h:'Grupo',k:'g',w:30},{h:'Saldo ERP',k:'q',w:11},{h:'Un.',k:'u',w:7}]),'Faltou contar');
+  XLSX.utils.book_append_sheet(wb,mkSheet(all.map(x=>({s:x.st,e:x.end,c:x.c,d:x.d,g:x.g,q:x.q==null?'':x.q,u:x.u})),[{h:'Situação',k:'s',w:26},{h:'Endereço',k:'e',w:18},{h:'Código',k:'c',w:14},{h:'Descrição',k:'d',w:50},{h:'Grupo',k:'g',w:30},{h:'Saldo ERP',k:'q',w:11},{h:'Un.',k:'u',w:7}]),'Faltou contar');
   saveXlsx(wb,'Faltou_contar_'+String(sh.name).replace(/[^A-Za-z0-9]+/g,'_')+'_'+new Date().toISOString().slice(0,10)+'.xlsx');
 }
 function relClosedBody0(){
   const G=relGroups();
   if(!G.length)return'<div class="empty">Nenhuma equipe fechou prateleira até agora.</div>';
   S.relx=S.relx||new Set();
-  return ceAllBar()+'<div class="scroll"><table class="tbl"><thead><tr><th>Prateleira</th><th>Equipe</th><th class="r">Produtos</th><th>Relatório da equipe</th>'+(ceOn()?'<th>Endereçamento</th>':'')+'</tr></thead><tbody>'+G.map(g=>{
+  return'<div class="scroll"><table class="tbl"><thead><tr><th>Prateleira</th><th>Equipe</th><th class="r">Produtos</th><th>Relatório da equipe</th>'+(ceOn()?'<th>Endereçamento</th>':'')+'</tr></thead><tbody>'+G.map(g=>{
     const P=relProducts(g.sh),open=S.relx.has(g.sh.key);
     const eq=g.mem.map(k=>'<div>'+(g.st[k]&&g.st[k].c?'✅ ':'⏳ ')+esc(nameOfKey(k))+(g.st[k]?' <span class="sub">· '+g.st[k].n+'</span>':'')+(g.st[k]&&g.st[k].c?' <button class="lnk" data-act="relreopen" data-sk="'+esc(g.sh.key)+'" data-k="'+esc(k)+'">↺ reabrir</button>'+(g.ro(k)?' <span class="sub">(pedido enviado)</span>':''):'')+'</div>').join('');
     return'<tr><td><b>'+esc(g.sh.name)+'</b>'+(g.sh.r2?' <span class="chip warn">2ª contagem</span>':' <span class="chip">1ª contagem</span>')+'<div>'+(g.done?'<span class="chip ok">equipe fechou</span>':'<span class="chip warn">'+g.closed.length+' de '+g.mem.length+' fechou</span>')+'</div></td><td class="wc">'+eq+'</td><td class="r num">'+fmtN(new Set(P.map(x=>x.code)).size)+'</td><td>'+
-      (g.done?'<button class="btn sm" data-act="relx" data-sk="'+esc(g.sh.key)+'">'+(open?'▲ Ocultar':'▼ Ver')+'</button> <button class="btn sm" data-act="relxl" data-sk="'+esc(g.sh.key)+'">⬇ XLSX</button> <button class="btn sm" data-act="relpdf" data-sk="'+esc(g.sh.key)+'">⬇ PDF</button>':'<span class="sub">Disponível quando todos fecharem (falta '+esc(g.wait.map(nameOfKey).join(', '))+')</span>')+'</td>'+(ceOn()?'<td>'+(g.done?(()=>{const R=ceCalc(g.sh),co=S.cex&&S.cex.has(g.sh.key);return(R.total?((R.faltaS.length?'<span class="chip bad">⚠ '+R.faltaS.length+' sem contar</span>':'<span class="chip ok">✓ completa</span>')+(R.faltaN.length?'<div class="sub">+'+R.faltaN.length+' sem saldo</div>':'')):'<span class="chip warn">sem base</span>')+'<div style="margin-top:4px"><button class="btn sm" data-act="cex" data-sk="'+esc(g.sh.key)+'">'+(co?'▲ Ocultar':'🔎 Conferir')+'</button>'+(R.falta.length||R.outras.length?' <button class="btn sm" data-act="cexl" data-sk="'+esc(g.sh.key)+'">⬇ XLSX</button>':'')+'</div>'})():'<span class="sub">Após o fechamento</span>')+'</td>':'')+'</tr>'+
+      (g.done?'<button class="btn sm" data-act="relx" data-sk="'+esc(g.sh.key)+'">'+(open?'▲ Ocultar':'▼ Ver')+'</button> <button class="btn sm" data-act="relxl" data-sk="'+esc(g.sh.key)+'">⬇ XLSX</button> <button class="btn sm" data-act="relpdf" data-sk="'+esc(g.sh.key)+'">⬇ PDF</button>':'<span class="sub">Disponível quando todos fecharem (falta '+esc(g.wait.map(nameOfKey).join(', '))+')</span>')+'</td>'+(ceOn()?'<td>'+(g.done?(()=>{const R=ceCalc(g.sh),co=S.cex&&S.cex.has(g.sh.key);return(R.total?(R.falta.length?'<span class="chip bad">⚠ '+R.falta.length+' sem contar</span>':'<span class="chip ok">✓ completa</span>'):'<span class="chip warn">sem base</span>')+'<div style="margin-top:4px"><button class="btn sm" data-act="cex" data-sk="'+esc(g.sh.key)+'">'+(co?'▲ Ocultar':'🔎 Conferir')+'</button>'+(R.falta.length||R.outras.length?' <button class="btn sm" data-act="cexl" data-sk="'+esc(g.sh.key)+'">⬇ XLSX</button>':'')+'</div>'})():'<span class="sub">Após o fechamento</span>')+'</td>':'')+'</tr>'+
       (ceOn()&&g.done&&S.cex&&S.cex.has(g.sh.key)?'<tr><td colspan="5">'+ceBody(g.sh)+'</td></tr>':'')+
       (g.done&&open?'<tr><td colspan="4"><div class="scroll"><table class="tbl"><thead><tr><th>Código / Produto</th><th>UN</th><th class="r">Qtd</th><th>Endereço</th><th>Contado por</th></tr></thead><tbody>'+(P.length?P.map(x=>'<tr><td class="wc"><span class="mono sub">'+esc(x.code)+'</span><br>'+esc(x.desc)+'</td><td>'+esc(x.un)+'</td><td class="r num">'+fmtQ(x.q)+'</td><td>'+esc(x.a)+'</td><td>'+esc(x.op)+'</td></tr>').join(''):'<tr><td colspan="5" class="sub">Sem produtos com esta prateleira registrada (contagens feitas antes desta versão não trazem o detalhe por prateleira).</td></tr>')+'</tbody></table></div></td></tr>':'');
   }).join('')+'</tbody></table></div>';
@@ -5789,20 +5737,6 @@ const ACT={
   relx(b){S.relx=S.relx||new Set();const k=b.dataset.sk;if(S.relx.has(k))S.relx.delete(k);else S.relx.add(k);const h=$('#rel-closed');if(h)h.innerHTML=relClosedBody()},
   cex(b){S.cex=S.cex||new Set();const k=b.dataset.sk;if(S.cex.has(k))S.cex.delete(k);else S.cex.add(k);const h=$('#rel-closed');if(h)h.innerHTML=relClosedBody()},
   cexl(b){ceXlsx(b.dataset.sk)},
-  cexall(){ceAllXlsx()},
-  async cereq(b){
-    const sh=manualShelves().find(x=>x.key===b.dataset.sk);if(!sh)return;
-    const ids=ceIds(ceCalc(sh)),to=($('#ceto')||{}).value||S.ceto||'*';
-    if(!ids.length){toast('Nada novo para pedir nesta prateleira');return}
-    if(!confirmOnce('cereq'+sh.key)){toast('Pedir a busca de '+ids.length+' produtos para '+(to==='*'?'todos os coletores':nameOfKey(to))+'? Toque de novo para confirmar',4500);return}
-    await ceRequest(ids,to);
-  },
-  async cereqall(){
-    const ids=[].concat(...ceAll().map(x=>ceIds(x.R))),to=($('#ceto')||{}).value||S.ceto||'*';
-    if(!ids.length){toast('Nada novo para pedir');return}
-    if(!confirmOnce('cereqall')){toast('Pedir a busca de '+ids.length+' produtos para '+(to==='*'?'todos os coletores':nameOfKey(to))+'? Toque de novo para confirmar',4500);return}
-    await ceRequest(ids,to);
-  },
   relxl(b){relReportXlsx(b.dataset.sk)},
   relrx(b){S.relrx=S.relrx||new Set();const k=b.dataset.k;if(S.relrx.has(k))S.relrx.delete(k);else S.relrx.add(k);const h=$('#rel-closed');if(h)h.innerHTML=relClosedBody()},
   relrxl(b){relRecXlsx(b.dataset.k)},
@@ -5986,7 +5920,7 @@ const CHG={
   ahdr(t){S.aend.hdr=Math.max(1,Math.floor(Number(t.value)||1))-1;aRemap(S.aend);draw(true)},
   amap(t){S.aend.map[t.dataset.f]=t.value===''?null:Number(t.value);aParse(S.aend);draw(true)},
   bsel(t){if(t.checked)S.bsel.add(t.dataset.id);else S.bsel.delete(t.dataset.id);const c=$('#bcount');if(c)c.textContent=S.bsel.size+' marcado(s)'},
-  bg(t){S.q.bg=t.value;draw(true)},bs(t){S.q.bs=t.value;draw(true)},bd(t){S.q.bd=t.value;draw(true)},ceto(t){S.ceto=t.value},
+  bg(t){S.q.bg=t.value;draw(true)},bs(t){S.q.bs=t.value;draw(true)},
   ef(t){S.q.ef=t.value;draw(true)},eg(t){S.q.eg=t.value;draw(true)},
   igsel(t){const g=t.dataset.g;S.imp.gsel=S.imp.gsel||new Set();if(t.checked)S.imp.gsel.add(g);else S.imp.gsel.delete(g);applyGsel(S.imp);igRefresh()},
   iuseaddr(t){S.imp.useAddr=t.checked;parseItems(S.imp);draw(true)},
