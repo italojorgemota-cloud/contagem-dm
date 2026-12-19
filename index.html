@@ -270,7 +270,7 @@ async function showLogin(msg){
    '<div id="lerr" class="note bad" hidden></div><button class="btn primary" id="lgo" style="min-height:48px;font-size:15px">Entrar</button>'+
    '<button class="btn" id="lforgot">Esqueci minha senha</button>'+
    (bootOpen?'<button class="btn" id="lfirst">Primeiro acesso: criar o gestor</button>':'')+
-   '<p class="sub" style="margin:0;text-align:center">🔒 Cada pessoa tem o seu acesso. Depois de entrar, este aparelho fica conectado até tocar em "sair".</p><p class="sub" style="margin:0;text-align:center;font-size:11px">versão 114</p>');
+   '<p class="sub" style="margin:0;text-align:center">🔒 Cada pessoa tem o seu acesso. Depois de entrar, este aparelho fica conectado até tocar em "sair".</p><p class="sub" style="margin:0;text-align:center;font-size:11px">versão 115</p>');
   wire(async()=>{await auth.signInWithEmailAndPassword(val('le').trim(),val('lp'))});
   document.getElementById('lforgot').onclick=async()=>{const e=val('le').trim();const er=document.getElementById('lerr');
     if(!e){er.textContent='Digite seu e-mail acima e toque de novo.';er.hidden=false;return}
@@ -4405,6 +4405,60 @@ function blAsgLock(it){
 
 
 /* ===== adicionar mais grupos ao inventário em andamento (sem apagar nada) ===== */
+async function updateErp(){
+  const imp=S.imp;if(!imp||imp.busy||!S.meta||imp.demo)return;
+  const inv=S.meta.inv,salt=S.meta.salt;
+  const byCode=new Map();
+  for(const c of S.chunks.values()){if(c.inv!==inv)continue;
+    for(const x of c.items){const k=zc(x.c);let l=byCode.get(k);if(!l){l=[];byCode.set(k,l)}l.push({no:c.no,id:x.i,wh:x.w||''})}}
+  const useCost=imp.map.cost!=null&&imp.map.cost!=='';
+  const rep=new Map();imp.parsed.items.forEach(x=>{const k=zc(x.code)+'|'+x.wh;rep.set(k,(rep.get(k)||0)+1)});
+  const plan=new Map(),blocked=new Set();let miss=0,ambig=0,same=0;
+  for(const x of imp.parsed.items){
+    const l=byCode.get(zc(x.code));
+    if(!l){miss++;continue}
+    let cand=l.filter(e=>e.wh===x.wh);
+    if(!cand.length&&l.length===1)cand=l;
+    if(cand.length!==1||rep.get(zc(x.code)+'|'+x.wh)>1){ambig++;continue}
+    const e=cand[0];
+    if(plan.has(e.id)||blocked.has(e.id)){plan.delete(e.id);blocked.add(e.id);ambig++;continue}
+    plan.set(e.id,{no:e.no,id:e.id,x});
+  }
+  const chg=[];let nq=0,nc=0,nd=0,rs=0;
+  for(const p of plan.values()){
+    const cur=((S.erp.get(inv+'_'+p.no)||{}).items||{})[p.id];if(!cur){ambig++;continue}
+    const q1=normQ(p.x.qty),c1=useCost&&p.x.cost>0?p.x.cost:cur[1];
+    const dq=normQ(cur[0])!==q1,dc=Math.abs((Number(cur[1])||0)-(Number(c1)||0))>1e-9;
+    if(!dq&&!dc){same++;continue}
+    chg.push({no:p.no,id:p.id,q:q1,c:c1,dq,dc});if(dq)nq++;if(dc)nc++;
+    const it=S.items.get(p.id);
+    if(dq&&it&&it.cnt.length){const f=it.state==='closed'?it.final:it.prov;if(f!=null){const before=!isErp(it,f),after=normQ(f)!==q1;if(!before&&after)nd++;if(before&&!after)rs++}}
+  }
+  if(!chg.length){toast('Nenhum item do inventário com saldo ou custo diferente'+(miss?' ('+fmtN(miss)+(miss===1?' item do arquivo não está':' itens do arquivo não estão')+' no inventário)':'')+'.',4500);return}
+  const dv=(nd||rs)?' Divergências: '+nd+' nova(s), '+rs+' resolvida(s).':'';
+  if(!confirmOnce('updsaldo')){toast(fmtN(chg.length)+' itens terão saldo/custo atualizados ('+nq+' saldos, '+nc+' custos).'+dv+' As contagens não mudam.'+(miss?' '+fmtN(miss)+(miss===1?' item do arquivo não está no inventário e será ignorado.':' itens do arquivo não estão no inventário e serão ignorados.'):'')+(ambig?' Ignorados por ambiguidade (mesmo código em mais de um armazém): '+fmtN(ambig)+'.':'')+' Toque de novo para confirmar.',9000);return}
+  imp.busy=true;imp.err=null;imp.msg='Atualizando saldos…';draw(true);
+  try{
+    const byNo=new Map();chg.forEach(c=>{let l=byNo.get(c.no);if(!l){l=[];byNo.set(c.no,l)}l.push(c)});
+    for(const [no,l] of byNo){
+      const cm=new Map(l.map(c=>[c.id,c]));
+      const ch=S.chunks.get(inv+'_'+no),ed=S.erp.get(inv+'_'+no);if(!ch||!ed)continue;
+      if(l.some(c=>c.dq)){
+        const items=ch.items.map(x=>{const c=cm.get(x.i);return c&&c.dq?Object.assign({},x,{h:hq(salt,x.i,c.q)}):x});
+        await S.db.doc('chunks/'+inv+'_'+no).set(Object.assign({},ch,{items}));
+      }
+      const ei=Object.assign({},ed.items);l.forEach(c=>{ei[c.id]=[c.q,c.c]});
+      await S.db.doc('erp/'+inv+'_'+no).set(Object.assign({},ed,{items:ei}));
+    }
+    S.imp=null;
+    toast(fmtN(chg.length)+' itens atualizados ('+nq+' saldos, '+nc+' custos). Contagens mantidas.'+dv,6000);
+  }catch(e){
+    console.error(e);imp.busy=false;imp.err='Não foi possível concluir ('+((e&&e.code)||'erro')+'). As contagens não foram alteradas. Pode repetir sem risco: só os itens que faltaram serão atualizados.';
+  }
+  if(S.imp)S.imp.busy=false;
+  draw(true);
+}
+
 async function addToInv(){
   const imp=S.imp;if(!imp||imp.busy||!S.meta)return;
   const inv=S.meta.inv,salt=S.meta.salt;
@@ -5413,6 +5467,7 @@ function vInv(){
     if(imp.busy)h+='<div class="note info">'+esc(imp.msg||'Publicando…')+'</div>';
     const ok=!imp.busy&&p.items.length>0&&imp.name.trim()&&(imp.demo||(imp.map.code!=null&&imp.map.qty!=null))&&(!S.meta||imp.confirm);
     h+='<div class="row"><button class="btn primary" data-act="publish" '+(ok?'':'disabled')+'>Publicar para a equipe</button>'+(S.meta&&!imp.demo?'<button class="btn" data-act="addinv" '+((!imp.busy&&p.items.length>0&&imp.map.code!=null&&imp.map.qty!=null)?'':'disabled')+'>➕ Adicionar ao inventário atual (mantém as contagens)</button>':'')+'<button class="btn" data-act="cancelimp" '+(imp.busy?'disabled':'')+'>Cancelar</button></div>';
+    if(S.meta&&!imp.demo&&p.items.length&&imp.map.code!=null&&imp.map.qty!=null)h+='<div style="text-align:right"><button class="lnk btn sm" data-act="updsaldo" '+(imp.busy?'disabled':'')+' title="Troca só o saldo e o custo dos itens que já estão no inventário. As contagens são mantidas e as divergências recalculadas.">↻ Só atualizar saldo e custo dos itens já publicados</button></div>';
   }
   h+='</div></div>';
   return h;
@@ -5643,6 +5698,7 @@ const ACT={
   async brkdel(b){const l=[...((S.brk&&S.brk.items)||[])];l.splice(+b.dataset.i,1);await brkSave(l)},
   async pausetoggle(){const was=pauseOn();if(!confirmOnce('pausetg')){toast(was?'Toque de novo para retomar a contagem':'Toque de novo para pausar a contagem de todos',4000);return}if(was){const a=(S.assign&&S.assign.map)||{},p=Number(a.pause)||0,k='pm:'+clkYmd();if(p)await setAssignKey(k,(Number(a[k])||0)+Math.max(0,Date.now()-p))}await setAssignKey('pause',was?'':Date.now());const h=$('#pause-body');if(h)h.innerHTML=pauseBody();toast(was?'Contagem retomada':'Contagem pausada')},
   addinv(){addToInv()},
+  updsaldo(){updateErp()},
   openshelf(b){scrollSave();S.opView={page:'contagem',kind:'shelf',shelf:b.dataset.sk};S.q.op='';draw(true);window.scrollTo(0,0)},
   openrecount(){scrollSave();S.rf='';S.rg='';S.opView={page:'contagem',kind:'recount',shelf:null};S.q.op='';draw(true);window.scrollTo(0,0)},
   send(){editing.clear();sendDrafts()},
