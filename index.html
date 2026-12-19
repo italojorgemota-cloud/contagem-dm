@@ -270,7 +270,7 @@ async function showLogin(msg){
    '<div id="lerr" class="note bad" hidden></div><button class="btn primary" id="lgo" style="min-height:48px;font-size:15px">Entrar</button>'+
    '<button class="btn" id="lforgot">Esqueci minha senha</button>'+
    (bootOpen?'<button class="btn" id="lfirst">Primeiro acesso: criar o gestor</button>':'')+
-   '<p class="sub" style="margin:0;text-align:center">🔒 Cada pessoa tem o seu acesso. Depois de entrar, este aparelho fica conectado até tocar em "sair".</p><p class="sub" style="margin:0;text-align:center;font-size:11px">versão 115</p>');
+   '<p class="sub" style="margin:0;text-align:center">🔒 Cada pessoa tem o seu acesso. Depois de entrar, este aparelho fica conectado até tocar em "sair".</p><p class="sub" style="margin:0;text-align:center;font-size:11px">versão 116</p>');
   wire(async()=>{await auth.signInWithEmailAndPassword(val('le').trim(),val('lp'))});
   document.getElementById('lforgot').onclick=async()=>{const e=val('le').trim();const er=document.getElementById('lerr');
     if(!e){er.textContent='Digite seu e-mail acima e toque de novo.';er.hidden=false;return}
@@ -4918,7 +4918,24 @@ function sbCard(){
    se o produto está no endereço e informam a quantidade. Quem achar em outro lugar pode remanejar ou
    acrescentar um endereço. O gestor baixa o Excel com a base de endereços já atualizada. */
 const inMeta=()=>{const m=S.atask.get('imeta');return m&&m.on?m:null};
-const inAsg=()=>{const d=S.atask.get('iasg');return(d&&d.map)||{}};
+const inAsgRaw=R=>{const d=S.atask.get('iasg')||{};return(R===2?d.map2:d.map)||{}};
+/* responsável do Inspetor por rodada: na 2ª, vale a equipe da 2ª contagem (a menos que tenha sido definido à mão para a 2ª) */
+function inDerive(R){
+  const out={},gs=inGroups();
+  for(const sh of manualShelves()){
+    if(!!sh.r2!==(R===2))continue;
+    const ex=exKey(String(sh.name||'').trim()),g=(gs.find(x=>exKey(x.g)===ex)||{}).g;
+    if(!g)continue;
+    const t=teamOf(sh.key).filter(k=>k!=='*');
+    if(t.length)out[g]=t.join('|');
+  }
+  return out;
+}
+const inAsg=()=>inRound()===2?Object.assign({},inDerive(2),inAsgRaw(2)):inAsgRaw(1);
+async function inSaveAsg(R,map){
+  const d=S.atask.get('iasg')||{};
+  await S.db.doc('addrtask/iasg').set({map:R===2?(d.map||{}):map,map2:R===2?map:(d.map2||{}),t:Date.now()});
+}
 const inNorm=s=>String(s||'').toUpperCase().replace(/\s+/g,' ').trim();
 const inRid=(code,shelf,sec)=>zc(code)+'|'+inNorm(shelf)+'|'+inNorm(sec);
 const inRaw=()=>S.atask.get('imeta')||null;
@@ -4983,10 +5000,10 @@ async function inSyncTeam(sk,team){
   const sh=manualShelves().find(x=>x.key===sk);if(!sh)return;
   const ex=exKey(String(sh.name||'').trim()),g=(inGroups().find(x=>exKey(x.g)===ex)||{}).g;
   if(!g)return;
-  const raw=inRaw(),groups=new Set((raw&&raw.groups)||[]),map=Object.assign({},inAsg());
+  const rr=sk.endsWith('@2')?2:1,raw=inRaw(),groups=new Set((raw&&raw.groups)||[]),map=Object.assign({},inAsgRaw(rr));
   const had=groups.has(g);
   if(team.length){groups.add(g);map[g]=team.join('|')}else delete map[g];
-  try{await S.db.doc('addrtask/iasg').set({map,t:Date.now()})}catch(e){console.error(e)}
+  try{await inSaveAsg(rr,map)}catch(e){console.error(e)}
   if(groups.size!==(had?groups.size:groups.size-1)||!had)await inPublish([...groups],undefined,undefined,true);
 }
 function inAdOpts(v){
@@ -5001,8 +5018,8 @@ async function inToggleGroup(g,on){
 }
 async function inAllGroups(on){await inPublish(on?inGroups().map(x=>x.g):[])}
 async function inSetAsg(g,v){
-  const map=Object.assign({},inAsg());if(v)map[g]=v;else delete map[g];
-  try{await S.db.doc('addrtask/iasg').set({map,t:Date.now()});toast('Responsável atualizado')}catch(e){toast('Não foi possível salvar',3500)}
+  const rr=inRound(),map=Object.assign({},inAsgRaw(rr));if(v)map[g]=v;else delete map[g];
+  try{await inSaveAsg(rr,map);toast('Responsável atualizado')}catch(e){toast('Não foi possível salvar',3500)}
 }
 
 /* ---- linhas liberadas e conferências ---- */
@@ -5048,9 +5065,9 @@ async function inImport(f){
   }
   S.inImp={file:f.name,ok:found.size,miss,badResp};
   if(!found.size){toast('Nenhum grupo da planilha foi achado na base de endereços',4500);draw(true);return}
-  const groups=[...found.keys()],asg=Object.assign({},inAsg());let na=0;
+  const groups=[...found.keys()],rr=inRound(),asg=Object.assign({},inAsgRaw(rr));let na=0;
   for(const [g,w] of found)if(w){asg[g]=w;na++}
-  try{if(na)await S.db.doc('addrtask/iasg').set({map:asg,t:Date.now()})}catch(e){console.error(e)}
+  try{if(na)await inSaveAsg(rr,asg)}catch(e){console.error(e)}
   await inPublish(groups);
   draw(true);
 }
