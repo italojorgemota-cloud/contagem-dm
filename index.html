@@ -4436,6 +4436,17 @@ async function updateErp(){
     if(plan.has(e.id)||blocked.has(e.id)){plan.delete(e.id);blocked.add(e.id);ambig++;continue}
     plan.set(e.id,{no:e.no,id:e.id,x});
   }
+  /* itens que saíram do ERP: estão no inventário, no(s) grupo(s) do arquivo, mas o código não consta mais no arquivo */
+  const rm=new Map();let rmCnt=0;
+  {
+    const fg=new Set(),fc=new Set();
+    imp.parsed.items.forEach(x=>{fc.add(zc(x.code));const g=String(x.grp||'').trim();if(g)fg.add(exKey(g))});
+    if(plan.size&&fg.size)for(const c of S.chunks.values()){if(c.inv!==inv)continue;
+      for(const x of c.items){
+        const g=String(x.g||'').trim();if(!g||!fg.has(exKey(g))||fc.has(zc(x.c)))continue;
+        rm.set(x.i,{no:c.no,id:x.i});const it=S.items.get(x.i);if(it&&it.cnt&&it.cnt.length)rmCnt++;
+      }}
+  }
   const chg=[];let nq=0,nc=0,nd=0,rs=0;
   for(const p of plan.values()){
     const cur=((S.erp.get(inv+'_'+p.no)||{}).items||{})[p.id];if(!cur){ambig++;continue}
@@ -4446,24 +4457,27 @@ async function updateErp(){
     const it=S.items.get(p.id);
     if(dq&&it&&it.cnt.length){const f=it.state==='closed'?it.final:it.prov;if(f!=null){const before=!isErp(it,f),after=normQ(f)!==q1;if(!before&&after)nd++;if(before&&!after)rs++}}
   }
-  if(!chg.length){toast('Nenhum item do inventário com saldo ou custo diferente'+(miss?' ('+fmtN(miss)+(miss===1?' item do arquivo não está':' itens do arquivo não estão')+' no inventário)':'')+'.',4500);return}
+  if(!chg.length&&!rm.size){toast('Nenhum item do inventário com saldo ou custo diferente'+(miss?' ('+fmtN(miss)+(miss===1?' item do arquivo não está':' itens do arquivo não estão')+' no inventário)':'')+'.',4500);return}
   const dv=(nd||rs)?' Divergências: '+nd+' nova(s), '+rs+' resolvida(s).':'';
-  if(!confirmOnce('updsaldo')){toast(fmtN(chg.length)+' itens terão saldo/custo atualizados ('+nq+' saldos, '+nc+' custos).'+dv+' As contagens não mudam.'+(miss?' '+fmtN(miss)+(miss===1?' item do arquivo não está no inventário e será ignorado.':' itens do arquivo não estão no inventário e serão ignorados.'):'')+(ambig?' Ignorados por ambiguidade (mesmo código em mais de um armazém): '+fmtN(ambig)+'.':'')+' Toque de novo para confirmar.',9000);return}
+  const rmTxt=rm.size?' '+fmtN(rm.size)+(rm.size===1?' item que não está mais no arquivo será RETIRADO do inventário':' itens que não estão mais no arquivo serão RETIRADOS do inventário')+(rmCnt?' ('+(rmCnt===1?'1 já tinha contagem, que sai junto':fmtN(rmCnt)+' já tinham contagem, que saem junto')+')':'')+'.':'';
+  if(!confirmOnce('updsaldo')){toast(fmtN(chg.length)+' itens terão saldo/custo atualizados ('+nq+' saldos, '+nc+' custos).'+dv+rmTxt+' As contagens dos demais não mudam.'+(miss?' '+fmtN(miss)+(miss===1?' item do arquivo não está no inventário e será ignorado.':' itens do arquivo não estão no inventário e serão ignorados.'):'')+(ambig?' Ignorados por ambiguidade (mesmo código em mais de um armazém): '+fmtN(ambig)+'.':'')+' Toque de novo para confirmar.',9000);return}
   imp.busy=true;imp.err=null;imp.msg='Atualizando saldos…';draw(true);
   try{
     const byNo=new Map();chg.forEach(c=>{let l=byNo.get(c.no);if(!l){l=[];byNo.set(c.no,l)}l.push(c)});
+    for(const r of rm.values())if(!byNo.has(r.no))byNo.set(r.no,[]);
     for(const [no,l] of byNo){
       const cm=new Map(l.map(c=>[c.id,c]));
       const ch=S.chunks.get(inv+'_'+no),ed=S.erp.get(inv+'_'+no);if(!ch||!ed)continue;
-      if(l.some(c=>c.dq)){
-        const items=ch.items.map(x=>{const c=cm.get(x.i);return c&&c.dq?Object.assign({},x,{h:hq(salt,x.i,c.q)}):x});
+      const gone=ch.items.some(x=>rm.has(x.i));
+      if(gone||l.some(c=>c.dq)){
+        const items=ch.items.filter(x=>!rm.has(x.i)).map(x=>{const c=cm.get(x.i);return c&&c.dq?Object.assign({},x,{h:hq(salt,x.i,c.q)}):x});
         await S.db.doc('chunks/'+inv+'_'+no).set(Object.assign({},ch,{items}));
       }
-      const ei=Object.assign({},ed.items);l.forEach(c=>{ei[c.id]=[c.q,c.c]});
+      const ei=Object.assign({},ed.items);l.forEach(c=>{ei[c.id]=[c.q,c.c]});for(const id of Object.keys(ei))if(rm.has(id))delete ei[id];
       await S.db.doc('erp/'+inv+'_'+no).set(Object.assign({},ed,{items:ei}));
     }
     S.imp=null;
-    toast(fmtN(chg.length)+' itens atualizados ('+nq+' saldos, '+nc+' custos). Contagens mantidas.'+dv,6000);
+    toast(fmtN(chg.length)+' itens atualizados ('+nq+' saldos, '+nc+' custos)'+(rm.size?' e '+fmtN(rm.size)+(rm.size===1?' item retirado':' itens retirados')+' do inventário':'')+'. Contagens dos demais mantidas.'+dv,6500);
   }catch(e){
     console.error(e);imp.busy=false;imp.err='Não foi possível concluir ('+((e&&e.code)||'erro')+'). As contagens não foram alteradas. Pode repetir sem risco: só os itens que faltaram serão atualizados.';
   }
