@@ -2251,20 +2251,23 @@ const apId=n=>'c'+String(n).padStart(3,'0');
 const AP_ALIAS={
   get code(){return ALIAS.code},
   qty:['qtdfinal','quantidadefinal','qtdapurada','quantidadeapurada','quantidadelancada','qtdlancada','qtdelancada','lancado','qtdcontabil','saldocontabil','saldoatual','saldoestoque','saldofisico','saldo','estoqueatual','estoque','quantidade','qtd','qtde'],
-  get cost(){return ALIAS.cost.concat(['valorunitarior','valorunitario'])}
+  get cost(){return ALIAS.cost.concat(['valorunitarior','valorunitario'])},
+  arm:['armazem','armz','arm','codigoarmazem','codarmazem','codigodoarmazem','almoxarifado']
 };
 const AP_W={a:{t:'1ª base — Inventário enviado à controladoria',d:'o arquivo gerado na aba Controladoria (coluna Qtd. final), como foi enviado para lançamento'},b:{t:'2ª base — Sistema após o lançamento',d:'o relatório de saldo do sistema depois que a controladoria lançou o inventário'}};
 function apAutoMap(headers){
   const H=headers.map(normH),used=new Set(),map={};
-  const AL={code:AP_ALIAS.code,qty:AP_ALIAS.qty,cost:AP_ALIAS.cost,desc:ALIAS.desc};
-  for(const f of ['code','qty','cost','desc']){
+  const AL={code:AP_ALIAS.code,qty:AP_ALIAS.qty,cost:AP_ALIAS.cost,desc:ALIAS.desc,arm:AP_ALIAS.arm};
+  for(const f of ['code','qty','cost','desc','arm']){
     let idx=-1;
     for(const a of AL[f]){idx=H.findIndex((h,i)=>!used.has(i)&&h===a);if(idx>=0)break}
-    if(idx<0&&f!=='qty')for(const a of AL[f]){if(a.length<4)continue;idx=H.findIndex((h,i)=>!used.has(i)&&h.includes(a));if(idx>=0)break}
+    if(idx<0&&f!=='qty'&&f!=='arm')for(const a of AL[f]){if(a.length<4)continue;idx=H.findIndex((h,i)=>!used.has(i)&&h.includes(a));if(idx>=0)break}
     if(idx>=0){used.add(idx);map[f]=idx}
   }
   return map;
 }
+/* armazém normalizado: 1 e '01' viram '01' */
+const apArm=v=>{const t=String(v==null?'':v).trim();return /^\d{1,2}$/.test(t)?t.padStart(2,'0'):t.slice(0,20)};
 function apParse(a){
   const aoa=a.sheets[a.sheet]||[],m=a.map,acc=new Map();let bad=0,dups=0;
   const cell=(r,i)=>i==null||i===''?'':r[i]==null?'':r[i];
@@ -2273,10 +2276,11 @@ function apParse(a){
     const q=toNum(cell(r,m.qty));if(!isFinite(q)){bad++;continue}
     const c=m.cost!=null&&m.cost!==''?toNum(cell(r,m.cost)):NaN;
     const d=m.desc!=null&&m.desc!==''?String(cell(r,m.desc)).trim().slice(0,80):'';
-    let x=acc.get(code);
-    if(x){dups++;x.q=normQ(x.q+q);if(isFinite(c))x.c=c;if(d&&!x.d)x.d=d}else acc.set(code,{q:normQ(q),c:isFinite(c)?c:null,d});
+    const am=m.arm!=null&&m.arm!==''?apArm(cell(r,m.arm)):'',key=code+'\u0001'+am;
+    let x=acc.get(key);
+    if(x){dups++;x.q=normQ(x.q+q);if(isFinite(c))x.c=c;if(d&&!x.d)x.d=d}else acc.set(key,{code,am,q:normQ(q),c:isFinite(c)?c:null,d});
   }
-  a.rows=[...acc.entries()].map(([code,x])=>[code.slice(0,30),x.q,x.c,x.d]);a.bad=bad;a.dups=dups;
+  a.rows=[...acc.values()].map(x=>[x.code.slice(0,30),x.q,x.c,x.d,x.am]);a.bad=bad;a.dups=dups;
 }
 function apStart(w,sheets,fileName){
   const names=Object.keys(sheets).filter(n=>sheets[n].length>1);
@@ -2309,34 +2313,45 @@ async function apClear(w){
   if(!confirmOnce('apclr'+w)){toast('Toque de novo para apagar esta base',3500);return}
   try{await apDelAll(w);toast('Base apagada')}catch(e){toast('Não foi possível apagar')}
 }
-function apBase(w){
+function apBase(w,byArm){
   const m=new Map();
   apIds(w).sort().forEach(id=>(S.apur.get(id).rows||[]).forEach(r=>{
-    const o=m.get(r[0]);if(o){o.q=normQ(o.q+r[1]);if(r[2]!=null)o.c=r[2];if(!o.d&&r[3])o.d=r[3]}else m.set(r[0],{q:r[1],c:r[2]==null?null:r[2],d:r[3]||''});
+    const am=byArm?(r[4]||''):'',k=r[0]+'\u0001'+am,o=m.get(k);if(o){o.q=normQ(o.q+r[1]);if(r[2]!=null)o.c=r[2];if(!o.d&&r[3])o.d=r[3]}else m.set(k,{code:r[0],am,q:r[1],c:r[2]==null?null:r[2],d:r[3]||''});
   }));
   return m;
 }
+const apHasArm=w=>apIds(w).some(id=>(S.apur.get(id).rows||[]).some(r=>r[4]));
+const apByArm=()=>apHasArm('a')&&apHasArm('b');
 /* Situações: ok conforme · div quantidade diferente · nl enviado e sem saldo no sistema · ns no sistema e fora do enviado */
 const AP_TXT={ok:'✓ Conforme',div:'Divergente',nl:'Enviado, não lançado',ns:'No sistema, não enviado'};
 const AP_CHIP={ok:'ok',div:'bad',nl:'warn',ns:'warn'};
 function apRows(){
-  const A=apBase('a'),B=apBase('b'),out=[],grp=new Map();
+  const ba=apByArm(),A=apBase('a',ba),B=apBase('b',ba),out=[],grp=new Map();
   for(const it of S.items.values())if(!grp.has(it.code))grp.set(it.code,{g:it.grp||'',d:it.desc,u:it.un});
   const codes=new Set([...A.keys(),...B.keys()]);
-  for(const code of codes){
-    const a=A.get(code),b=B.get(code),g=grp.get(code)||{};
+  for(const key of codes){
+    const a=A.get(key),b=B.get(key),code=(a||b).code,am=(a||b).am,g=grp.get(code)||{};
     let st,diff;
     if(a&&b){diff=normQ(b.q-a.q);st=diff===0?'ok':'div'}
     else if(a){if(a.q===0)st='ok';else st='nl';diff=normQ(0-a.q)}
     else{if(b.q===0)continue;st='ns';diff=b.q}
     const cost=(b&&b.c!=null)?b.c:(a&&a.c!=null?a.c:null);
-    out.push({code,desc:(a&&a.d)||(b&&b.d)||g.d||'',grp:g.g||'',un:g.u||'',st,env:a?a.q:null,sis:b?b.q:null,diff,cost,vd:cost!=null?Math.round(diff*cost*100)/100:null});
+    out.push({code,arm:am,desc:(a&&a.d)||(b&&b.d)||g.d||'',grp:g.g||'',un:g.u||'',st,env:a?a.q:null,sis:b?b.q:null,diff,cost,vd:cost!=null?Math.round(diff*cost*100)/100:null});
   }
-  return out.sort((x,y)=>String(x.code).localeCompare(String(y.code),'pt',{numeric:true}));
+  return out.sort((x,y)=>String(x.code).localeCompare(String(y.code),'pt',{numeric:true})||String(x.arm).localeCompare(String(y.arm),'pt',{numeric:true}));
+}
+function apArmSum(rows){
+  const m=new Map();
+  for(const r of rows){
+    const k=r.arm||'—';let o=m.get(k);if(!o){o={arm:k,n:0,ok:0,div:0,nl:0,ns:0,falta:0,sobra:0};m.set(k,o)}
+    o.n++;o[r.st]++;if(r.vd!=null){if(r.vd<0)o.falta-=r.vd;else o.sobra+=r.vd}
+  }
+  return [...m.values()].sort((x,y)=>String(x.arm).localeCompare(String(y.arm),'pt',{numeric:true}));
 }
 function apFiltered(rows){
-  const f=S.q.apf||'div',g=S.q.apg||'',q=(S.q.apq||'').trim().toLowerCase();
+  const f=S.q.apf||'div',g=S.q.apg||'',aa=S.q.apa||'',q=(S.q.apq||'').trim().toLowerCase();
   let l=rows;
+  if(aa)l=l.filter(r=>(r.arm||'—')===aa);
   if(f==='problemas')l=l.filter(r=>r.st!=='ok');
   else if(f==='falta')l=l.filter(r=>r.diff<0);
   else if(f==='sobra')l=l.filter(r=>r.diff>0);
@@ -2357,17 +2372,17 @@ function apTotals(rows){
 }
 function apBody(rows){
   const l=apFiltered(rows);
-  if(!l.length)return'<tr><td colspan="8" class="empty">Nenhum item nesta situação.</td></tr>';
+  if(!l.length)return'<tr><td colspan="9" class="empty">Nenhum item nesta situação.</td></tr>';
   const q=v=>v==null?'<span class="sub">—</span>':fmtQ(v);
-  return l.slice(0,300).map(r=>'<tr><td class="mono">'+esc(r.code)+'</td><td class="wc">'+esc(r.desc)+'</td><td class="sub">'+esc(r.grp)+'</td><td class="num" style="text-align:center">'+q(r.env)+'</td><td class="num" style="text-align:center">'+q(r.sis)+'</td><td class="num" style="text-align:center"><b class="'+(r.diff>0?'pos':r.diff<0?'neg':'')+'">'+(r.diff>0?'+':'')+fmtQ(r.diff)+'</b></td><td class="num" style="text-align:center">'+(r.vd==null?'<span class="sub">—</span>':'<span class="'+(r.vd>0?'pos':r.vd<0?'neg':'')+'">'+fmtR(r.vd)+'</span>')+'</td><td><span class="chip '+AP_CHIP[r.st]+'">'+AP_TXT[r.st]+'</span></td></tr>').join('')+(l.length>300?'<tr><td colspan="8" class="sub" style="text-align:center">Mostrando 300 de '+fmtN(l.length)+'. A exportação traz todos.</td></tr>':'');
+  return l.slice(0,300).map(r=>'<tr><td class="mono">'+esc(r.code)+'</td><td class="sub" style="text-align:center">'+esc(r.arm||'—')+'</td><td class="wc">'+esc(r.desc)+'</td><td class="sub">'+esc(r.grp)+'</td><td class="num" style="text-align:center">'+q(r.env)+'</td><td class="num" style="text-align:center">'+q(r.sis)+'</td><td class="num" style="text-align:center"><b class="'+(r.diff>0?'pos':r.diff<0?'neg':'')+'">'+(r.diff>0?'+':'')+fmtQ(r.diff)+'</b></td><td class="num" style="text-align:center">'+(r.vd==null?'<span class="sub">—</span>':'<span class="'+(r.vd>0?'pos':r.vd<0?'neg':'')+'">'+fmtR(r.vd)+'</span>')+'</td><td><span class="chip '+AP_CHIP[r.st]+'">'+AP_TXT[r.st]+'</span></td></tr>').join('')+(l.length>300?'<tr><td colspan="9" class="sub" style="text-align:center">Mostrando 300 de '+fmtN(l.length)+'. A exportação traz todos.</td></tr>':'');
 }
 function apDownload(w){
   if(typeof XLSX==='undefined'){toast('Biblioteca de planilhas não carregou');return}
-  const B=apBase(w),m=apMeta(w);
+  const B=apBase(w,true),m=apMeta(w);
   if(!B.size){toast('Esta base está vazia');return}
-  const hasC=[...B.values()].some(x=>x.c!=null);
-  const rows=[...B.entries()].sort((x,y)=>String(x[0]).localeCompare(String(y[0]),'pt',{numeric:true})).map(([c,x])=>({c,d:x.d||'',q:x.q,u:x.c==null?'':x.c}));
-  const cols=[{h:'Código',k:'c',w:16},{h:'Descrição',k:'d',w:46},{h:w==='a'?'Qtd. enviada (Qtd. final)':'Qtd. no sistema',k:'q',w:22,z:'#,##0.000'}].concat(hasC?[{h:'Custo unitário',k:'u',w:16}]:[]);
+  const hasC=[...B.values()].some(x=>x.c!=null),hasA=apHasArm(w);
+  const rows=[...B.values()].sort((x,y)=>String(x.code).localeCompare(String(y.code),'pt',{numeric:true})||String(x.am).localeCompare(String(y.am),'pt',{numeric:true})).map(x=>({c:x.code,a:x.am,d:x.d||'',q:x.q,u:x.c==null?'':x.c}));
+  const cols=[{h:'Código',k:'c',w:16}].concat(hasA?[{h:'Armazém',k:'a',w:10}]:[],[{h:'Descrição',k:'d',w:46},{h:w==='a'?'Qtd. enviada (Qtd. final)':'Qtd. no sistema',k:'q',w:22,z:'#,##0.000'}]).concat(hasC?[{h:'Custo unitário',k:'u',w:16}]:[]);
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,mkSheet(rows,cols),w==='a'?'Enviado à controladoria':'Sistema após lançamento');
   const base=String((m&&m.file)||'').replace(/\.[^.]+$/,'').replace(/[^\w\-.]+/g,'_').slice(0,60)||(w==='a'?'enviado':'sistema');
@@ -2383,32 +2398,38 @@ function apCard(w){
 function vApur(){
   const a=S.apend;
   if(a){
-    const hd=a.sheets[a.sheet][a.hdr]||[],GF=[['code','Código do material *'],['qty',a.w==='a'?'Quantidade enviada (Qtd. final) *':'Quantidade no sistema *'],['cost','Custo unitário (opcional)'],['desc','Descrição (opcional)']];
+    const hd=a.sheets[a.sheet][a.hdr]||[],GF=[['code','Código do material *'],['qty',a.w==='a'?'Quantidade enviada (Qtd. final) *':'Quantidade no sistema *'],['cost','Custo unitário (opcional)'],['desc','Descrição (opcional)'],['arm','Armazém (recomendado: compara por armazém)']];
     return'<div class="card"><div class="hd"><h2>🧮 '+esc(AP_W[a.w].t)+'</h2><span class="sub">'+esc(a.file)+'</span></div><div class="bd stack">'+
       '<div class="row">'+(a.names.length>1?'<div class="field"><label for="apsheet">Aba</label><select id="apsheet" data-chg="apsheet">'+a.names.map(n=>'<option'+(n===a.sheet?' selected':'')+'>'+esc(n)+'</option>').join('')+'</select></div>':'')+'<div class="field"><label for="aphdr">Linha do cabeçalho</label><input type="number" id="aphdr" min="1" value="'+(a.hdr+1)+'" style="width:90px" data-chg="aphdr"></div></div>'+
       '<div class="grid2" style="gap:12px">'+GF.map(([f,l])=>'<div class="field"><label for="apm-'+f+'">'+l+'</label><select id="apm-'+f+'" data-chg="apmap" data-f="'+f+'"><option value="">(não usar)</option>'+hd.map((c,i)=>'<option value="'+i+'"'+(a.map[f]===i?' selected':'')+'>'+esc(String(c).trim()||'Coluna '+(i+1))+'</option>').join('')+'</select></div>').join('')+'</div>'+
-      '<div class="kpis">'+kpi('Códigos lidos',fmtN(a.rows.length),'prontos para salvar','g')+(a.dups?kpi('Códigos repetidos',fmtN(a.dups),'quantidades somadas','a'):'')+(a.bad?kpi('Linhas ignoradas',fmtN(a.bad),'quantidade inválida'):'')+'</div>'+
+      '<div class="kpis">'+kpi('Códigos lidos',fmtN(a.rows.length),'prontos para salvar','g')+(a.dups?kpi('Linhas repetidas',fmtN(a.dups),'mesmo código'+(a.map.arm!=null?' e armazém':'')+': somadas','a'):'')+(a.bad?kpi('Linhas ignoradas',fmtN(a.bad),'quantidade inválida'):'')+'</div>'+
       (a.map.code==null||a.map.qty==null?'<div class="note bad">Indique as colunas de código e de quantidade.</div>':'')+(apMeta(a.w)?'<div class="note">Ao salvar, esta base <b>substitui</b> a atual.</div>':'')+(a.err?'<div class="note bad">'+esc(a.err)+'</div>':'')+
       '<div class="row"><button class="btn primary" data-act="apsave" '+(a.rows.length&&a.map.code!=null&&a.map.qty!=null&&!a.busy?'':'disabled')+'>'+(a.busy?'Salvando…':'Salvar base')+'</button><button class="btn" data-act="apcancel" '+(a.busy?'disabled':'')+'>Cancelar</button></div></div></div>';
   }
   let h='<div class="grid2">'+apCard('a')+apCard('b')+'</div>';
   if(!apMeta('a')||!apMeta('b'))return h+'<div class="note info">Envie as <b>duas bases</b> para fazer o confronto: o inventário que você enviou para lançamento e o saldo do sistema depois de lançado. A comparação é feita por código do material.</div>';
   const ma=apMeta('a'),mb=apMeta('b');
-  const rows=apRows(),t=apTotals(rows);
+  const rows=apRows(),t=apTotals(rows),ba=apByArm();
   h+='<div class="card"><div class="bd row"><button class="btn primary" data-act="apxl">⬇ Exportar XLSX</button><button class="btn" data-act="appdf">⬇ Exportar PDF</button><span class="sub">Confronto: '+esc(ma.file)+' × '+esc(mb.file)+'</span></div></div>';
   h+='<div class="kpis">'+kpi('Conformes',fmtN(t.ok),'sistema = enviado','g')+kpi('Divergentes',fmtN(t.div),'quantidade diferente','r')+kpi('Enviados, não lançados',fmtN(t.nl),'sem saldo no sistema','a')+kpi('No sistema, não enviados',fmtN(t.ns),'fora do inventário enviado','a')+
     kpi('Falta (R$)',fmtR(t.falta),'sistema menor que enviado','r')+kpi('Sobra (R$)',fmtR(t.sobra),'sistema maior que enviado','g')+kpi('Saldo líquido',fmtR(t.liq),'sobra − falta',t.liq<0?'r':'g')+'</div>';
+  if(!ba)h+='<div class="note">'+((apHasArm('a')||apHasArm('b'))?'Só uma das bases tem a coluna de armazém, então a comparação é por código (somando os armazéns). Reenvie a outra base indicando o armazém.':'As bases não têm armazém: a comparação é por código (somando os armazéns). Para comparar por armazém, reenvie as duas bases indicando a coluna de armazém.')+'</div>';
+  else{
+    const sm=apArmSum(rows);
+    h+='<div class="card"><div class="hd"><h2>Por armazém</h2><span class="sub">toque num armazém para filtrar a lista</span></div><div class="bd scroll"><table class="tbl"><thead><tr><th>Armazém</th><th style="text-align:center">Itens</th><th style="text-align:center">Conformes</th><th style="text-align:center">Divergentes</th><th style="text-align:center">Enviados, não lançados</th><th style="text-align:center">No sistema, não enviados</th><th style="text-align:center">Falta (R$)</th><th style="text-align:center">Sobra (R$)</th></tr></thead><tbody>'+sm.map(o=>'<tr data-act="apsetarm" data-v="'+esc(o.arm)+'" style="cursor:pointer"><td><b>'+esc(o.arm)+'</b></td><td class="num" style="text-align:center">'+fmtN(o.n)+'</td><td class="num" style="text-align:center">'+fmtN(o.ok)+'</td><td class="num" style="text-align:center"><b class="'+(o.div?'neg':'')+'">'+fmtN(o.div)+'</b></td><td class="num" style="text-align:center">'+fmtN(o.nl)+'</td><td class="num" style="text-align:center">'+fmtN(o.ns)+'</td><td class="num" style="text-align:center"><span class="'+(o.falta?'neg':'')+'">'+fmtR(Math.round(o.falta*100)/100)+'</span></td><td class="num" style="text-align:center"><span class="'+(o.sobra?'pos':'')+'">'+fmtR(Math.round(o.sobra*100)/100)+'</span></td></tr>').join('')+'</tbody></table></div></div>';
+  }
   if(t.semCusto)h+='<div class="note">'+fmtN(t.semCusto)+' item(ns) com diferença não têm custo unitário em nenhuma das bases; ficam sem valor em R$.</div>';
   const gs=[...new Set(rows.map(r=>r.grp||NOGRP))].sort((x,y)=>x.localeCompare(y,'pt',{numeric:true})),f=S.q.apf||'div';
   const opt=(v,l)=>'<option value="'+v+'"'+(f===v?' selected':'')+'>'+l+'</option>';
   h+='<div class="card"><div class="bd stack"><div class="row"><div class="field"><label for="apf">MOSTRAR</label><select id="apf" data-chg="apf">'+opt('div','Divergentes')+opt('nl','Enviados, não lançados')+opt('ns','No sistema, não enviados')+opt('problemas','Todos os problemas')+opt('falta','Só falta (sistema < enviado)')+opt('sobra','Só sobra (sistema > enviado)')+opt('ok','Conformes')+opt('todos','Todos')+'</select></div>'+
+    (ba?'<div class="field"><label for="apa">ARMAZÉM</label><select id="apa" data-chg="apa"><option value="">Todos</option>'+[...new Set(rows.map(r=>r.arm||'—'))].sort((x,y)=>x.localeCompare(y,'pt',{numeric:true})).map(g=>'<option'+(S.q.apa===g?' selected':'')+'>'+esc(g)+'</option>').join('')+'</select></div>':'')+
     '<div class="field"><label for="apg">GRUPO</label><select id="apg" data-chg="apg"><option value="">Todos</option>'+gs.map(g=>'<option'+(S.q.apg===g?' selected':'')+'>'+esc(g)+'</option>').join('')+'</select></div>'+
     '<div class="field" style="flex:1;min-width:200px"><label for="apq">BUSCAR</label><input type="search" id="apq" data-inp="apq" placeholder="Código ou descrição" value="'+esc(S.q.apq||'')+'"></div></div>'+
-    '<div class="scroll"><table class="tbl"><thead><tr><th>Código</th><th>Descrição</th><th>Grupo</th><th style="text-align:center">Inventariado</th><th style="text-align:center">Lançado</th><th style="text-align:center">Diferença</th><th style="text-align:center">Valor (R$)</th><th>Situação</th></tr></thead><tbody id="apur-body">'+apBody(rows)+'</tbody></table></div><div class="sub">Inventariado = quantidade final do inventário enviado à controladoria. Lançado = saldo no sistema após o lançamento. Diferença = lançado − inventariado. Códigos repetidos na mesma base são somados.</div></div></div>';
+    '<div class="scroll"><table class="tbl"><thead><tr><th>Código</th><th style="text-align:center">Arm.</th><th>Descrição</th><th>Grupo</th><th style="text-align:center">Inventariado</th><th style="text-align:center">Lançado</th><th style="text-align:center">Diferença</th><th style="text-align:center">Valor (R$)</th><th>Situação</th></tr></thead><tbody id="apur-body">'+apBody(rows)+'</tbody></table></div><div class="sub">Inventariado = quantidade final do inventário enviado à controladoria. Lançado = saldo no sistema após o lançamento. Diferença = lançado − inventariado. '+(ba?'A comparação é feita por código + armazém. ':'')+'Linhas repetidas na mesma base (mesmo código'+(ba?' e armazém':'')+') são somadas.</div></div></div>';
   return h;
 }
 const apName=()=>'Apuracao_'+new Date().toISOString().slice(0,10);
-const AP_COLS=[{h:'Código',k:'code',w:16},{h:'Descrição',k:'desc',w:46},{h:'Grupo',k:'grp',w:28},{h:'UN',k:'un',w:6},{h:'Enviado (inventário)',k:'env',w:18,z:'#,##0.000'},{h:'Sistema (após lançamento)',k:'sis',w:22,z:'#,##0.000'},{h:'Diferença (sistema − enviado)',k:'diff',w:24,z:'#,##0.000'},{h:'Custo unitário (R$)',k:'cost',w:16,z:'#,##0.00'},{h:'Valor da diferença (R$)',k:'vd',w:20,z:'#,##0.00'},{h:'Situação',k:'sit',w:24}];
+const AP_COLS=[{h:'Código',k:'code',w:16},{h:'Armazém',k:'arm',w:10},{h:'Descrição',k:'desc',w:46},{h:'Grupo',k:'grp',w:28},{h:'UN',k:'un',w:6},{h:'Enviado (inventário)',k:'env',w:18,z:'#,##0.000'},{h:'Sistema (após lançamento)',k:'sis',w:22,z:'#,##0.000'},{h:'Diferença (sistema − enviado)',k:'diff',w:24,z:'#,##0.000'},{h:'Custo unitário (R$)',k:'cost',w:16,z:'#,##0.00'},{h:'Valor da diferença (R$)',k:'vd',w:20,z:'#,##0.00'},{h:'Situação',k:'sit',w:24}];
 function apExportRows(rows){return rows.map(r=>Object.assign({},r,{sit:AP_TXT[r.st]}))}
 function exportApurXlsx(){
   if(typeof XLSX==='undefined'){toast('Biblioteca de planilhas não carregou');return}
@@ -2416,6 +2437,7 @@ function exportApurXlsx(){
   const res=[{a:'Conformes',b:t.ok},{a:'Divergentes',b:t.div},{a:'Enviados, não lançados',b:t.nl},{a:'No sistema, não enviados',b:t.ns},{a:'Falta (R$)',b:t.falta},{a:'Sobra (R$)',b:t.sobra},{a:'Saldo líquido (R$)',b:t.liq}];
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,mkSheet(res,[{h:'Indicador',k:'a',w:30},{h:'Valor',k:'b',w:18,z:'#,##0.00'}]),'Resumo');
+  if(apByArm())XLSX.utils.book_append_sheet(wb,mkSheet(apArmSum(rows),[{h:'Armazém',k:'arm',w:12},{h:'Itens',k:'n',w:10},{h:'Conformes',k:'ok',w:12},{h:'Divergentes',k:'div',w:12},{h:'Enviados, não lançados',k:'nl',w:22},{h:'No sistema, não enviados',k:'ns',w:24},{h:'Falta (R$)',k:'falta',w:16,z:'#,##0.00'},{h:'Sobra (R$)',k:'sobra',w:16,z:'#,##0.00'}]),'Por armazém');
   XLSX.utils.book_append_sheet(wb,mkSheet(by(['div']),AP_COLS),'Divergentes');
   XLSX.utils.book_append_sheet(wb,mkSheet(by(['nl']),AP_COLS),'Enviados não lançados');
   XLSX.utils.book_append_sheet(wb,mkSheet(by(['ns']),AP_COLS),'No sistema não enviados');
@@ -2433,12 +2455,12 @@ function exportApurPdf(){
   doc.setFontSize(14);doc.text('Apuração — inventário enviado × sistema após lançamento',10,12);
   doc.setFontSize(8);doc.text('Gerado em '+new Date().toLocaleString('pt-BR')+' · '+t.div+' divergentes · '+t.nl+' enviados não lançados · '+t.ns+' no sistema não enviados · Falta '+fmtR(t.falta)+' · Sobra '+fmtR(t.sobra)+' · Líquido '+fmtR(t.liq)+' · '+IP_TXT,10,17);
   const q=v=>v==null?'':fmtQ(v);
-  const body=l.map(r=>[r.code,r.desc,r.grp,q(r.env),q(r.sis),(r.diff>0?'+':'')+fmtQ(r.diff),r.vd==null?'':fmtR(r.vd),AP_TXT[r.st]]);
+  const body=l.map(r=>[r.code,r.arm||'',r.desc,r.grp,q(r.env),q(r.sis),(r.diff>0?'+':'')+fmtQ(r.diff),r.vd==null?'':fmtR(r.vd),AP_TXT[r.st]]);
   const num={halign:'right'};
   doc.autoTable({
-    head:[['Código','Descrição','Grupo','Enviado','Sistema','Diferença','Valor (R$)','Situação']],body,startY:20,margin:{left:8,right:8,bottom:12},theme:'grid',
+    head:[['Código','Arm.','Descrição','Grupo','Enviado','Sistema','Diferença','Valor (R$)','Situação']],body,startY:20,margin:{left:8,right:8,bottom:12},theme:'grid',
     styles:{fontSize:7,cellPadding:1.2,overflow:'linebreak',lineWidth:.1,lineColor:[200,205,200]},headStyles:{fillColor:[47,127,21],textColor:255,fontSize:7,halign:'center'},
-    columnStyles:{0:{cellWidth:22},1:{cellWidth:78},2:{cellWidth:40},3:Object.assign({cellWidth:22},num),4:Object.assign({cellWidth:22},num),5:Object.assign({cellWidth:24,fontStyle:'bold'},num),6:Object.assign({cellWidth:24},num),7:{cellWidth:40}},
+    columnStyles:{0:{cellWidth:22},1:{cellWidth:12,halign:'center'},2:{cellWidth:68},3:{cellWidth:36},4:Object.assign({cellWidth:22},num),5:Object.assign({cellWidth:22},num),6:Object.assign({cellWidth:24,fontStyle:'bold'},num),7:Object.assign({cellWidth:24},num),8:{cellWidth:36}},
     didDrawPage:d=>{doc.setFontSize(7);doc.text(IP_TXT,8,doc.internal.pageSize.getHeight()-5);doc.text('Página '+doc.internal.getNumberOfPages(),doc.internal.pageSize.getWidth()-8,doc.internal.pageSize.getHeight()-5,{align:'right'})}
   });
   S.dl.save({filename:apName()+'.pdf',data:doc.output('blob')}).then(()=>toast('Arquivo salvo')).catch(e=>{if(!e||e.code!=='declined')toast('Não foi possível salvar o arquivo')});
@@ -5806,7 +5828,7 @@ const ACT={
   async asave(){await aSave()},adelbase(){aDelete()},
   acancel(){S.aend=null;draw(true)},
   apdl(b){apDownload(b.dataset.w)},
-  axl:exportEnd,cltog(b){const k=b.dataset.k;if(S.cl.has(k))S.cl.delete(k);else S.cl.add(k);store.set('ci:cl',JSON.stringify([...S.cl]));draw(true)},adgtog(b){const g=b.dataset.g;if(S.adgopen.has(g))S.adgopen.delete(g);else S.adgopen.add(g);const el=$('#adg-body');if(el){el.innerHTML=adGroupsBody()}},adgall2(){adGroupsFiltered().forEach(x=>S.adgopen.add(x.g));$('#adg-body').innerHTML=adGroupsBody()},adgnone(){S.adgopen.clear();$('#adg-body').innerHTML=adGroupsBody()},adsave:adSave,qrelease(){qRelease()},qoff(){qOff()},axlv:exportEndViewXlsx,apdfv:exportEndViewPdf,adlmore(){S.adlmax=(S.adlmax||100)+200;adListRefresh()},adnf:adNf,adadd:adAdd,adedit(b){adEdit(b.dataset.code)},adrelease(){adRelease()},adstop(){adStop()},adrm(b){adRm(b.dataset.id)},adxl:exportAd,apxl:exportApurXlsx,appdf:exportApurPdf,apsave(){apSave()},apcancel(){S.apend=null;draw(true)},apclear(b){apClear(b.dataset.w)},bxl:exportBusca,
+  axl:exportEnd,cltog(b){const k=b.dataset.k;if(S.cl.has(k))S.cl.delete(k);else S.cl.add(k);store.set('ci:cl',JSON.stringify([...S.cl]));draw(true)},adgtog(b){const g=b.dataset.g;if(S.adgopen.has(g))S.adgopen.delete(g);else S.adgopen.add(g);const el=$('#adg-body');if(el){el.innerHTML=adGroupsBody()}},adgall2(){adGroupsFiltered().forEach(x=>S.adgopen.add(x.g));$('#adg-body').innerHTML=adGroupsBody()},adgnone(){S.adgopen.clear();$('#adg-body').innerHTML=adGroupsBody()},adsave:adSave,qrelease(){qRelease()},qoff(){qOff()},axlv:exportEndViewXlsx,apdfv:exportEndViewPdf,adlmore(){S.adlmax=(S.adlmax||100)+200;adListRefresh()},adnf:adNf,adadd:adAdd,adedit(b){adEdit(b.dataset.code)},adrelease(){adRelease()},adstop(){adStop()},adrm(b){adRm(b.dataset.id)},adxl:exportAd,apxl:exportApurXlsx,appdf:exportApurPdf,apsave(){apSave()},apcancel(){S.apend=null;draw(true)},apclear(b){apClear(b.dataset.w)},apsetarm(b){S.q.apa=b.dataset.v;draw(true)},bxl:exportBusca,
   bvis(){bItems().slice(0,300).forEach(i=>S.bsel.add(i.id));draw(true)},
   bnone(){S.bsel.clear();draw(true)},
   async breq(){
@@ -5922,7 +5944,7 @@ const CHG={
   apsheet(t){apSetSheet(S.apend,t.value);draw(true)},
   aphdr(t){S.apend.hdr=Math.max(1,Math.floor(Number(t.value)||1))-1;apRemap(S.apend);draw(true)},
   apmap(t){S.apend.map[t.dataset.f]=t.value===''?null:Number(t.value);apParse(S.apend);draw(true)},
-  apf(t){S.q.apf=t.value;draw(true)},apg(t){S.q.apg=t.value;draw(true)},
+  apf(t){S.q.apf=t.value;draw(true)},apg(t){S.q.apg=t.value;draw(true)},apa(t){S.q.apa=t.value;draw(true)},
   adps(t){S.q.adps=t.value;draw(true)},adlc(t){S.q.adlc=t.value;S.adlmax=100;adListRefresh()},adls(t){S.q.adls=t.value;S.adlmax=100;adListRefresh()},
   adg(t){adSetGroups([[t.dataset.g,t.value]])},
   inag(t){inSetAsg(t.dataset.g,t.value)},
